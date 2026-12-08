@@ -56,13 +56,18 @@
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const ts = s => s ? Date.parse(String(s).replace(" ", "T")) : 0;
   const clean = (v, n = 2000) => { v = String(v ?? "").trim(); return v ? v.slice(0, n) : null; };
-  // ordine del giorno: elenco di punti {t: titolo, chi: id membro o vuoto, min: minuti}, salvato come JSON
+  // ordine del giorno e verbale: {punti: [{t, chi, min, d: cosa si è deciso}], presenti: [id]} salvato come JSON
+  // (accetta anche il formato vecchio, solo l'elenco dei punti)
   function cleanOdg(v) {
     if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { return null; } }
-    if (!Array.isArray(v)) return null;
-    const out = v.slice(0, 30).map(p => ({ t: clean(p && p.t, 200), chi: /^[0-9a-fA-F-]{36}$/.test((p && p.chi) || "") ? p.chi : null,
-      min: Math.max(0, Math.min(480, parseInt(p && p.min, 10) || 0)) })).filter(p => p.t);
-    return out.length ? JSON.stringify(out) : null;
+    if (Array.isArray(v)) v = { punti: v };
+    if (!v || typeof v !== "object") return null;
+    const uid = x => /^[0-9a-fA-F-]{36}$/.test(x || "") ? x : null;
+    const punti = (Array.isArray(v.punti) ? v.punti : []).slice(0, 30).map(p => {
+      const o = { t: clean(p && p.t, 200), chi: uid(p && p.chi), min: Math.max(0, Math.min(480, parseInt(p && p.min, 10) || 0)) };
+      const d = clean(p && p.d, 2000); if (d) o.d = d; return o; }).filter(p => p.t);
+    const presenti = (Array.isArray(v.presenti) ? v.presenti : []).slice(0, 60).filter(uid);
+    return punti.length || presenti.length ? JSON.stringify({ punti, presenti }) : null;
   }
   const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "").slice(0, 10)) ? String(v).slice(0, 10) : null;
   const toEmail = u => { u = String(u || "").trim().toLowerCase(); return u.includes("@") ? u : (u ? u + "@" + USER_DOMAIN : ""); };
@@ -389,6 +394,12 @@
         for (const t of ["followup", "commenti"]) for (const r of Object.values(DB.t[t])) if (r.attivita_id === id) write(t, { id: r.id, stanza_id: row.stanza_id });
       write("attivita", row); save(); kick();
       return { ok: true, id };
+    },
+    async save_minutes(id, odg) {
+      const g = guard(); if (g) return g;
+      const a = DB.t.attivita[id]; if (!a || a.deleted_at || a.tipo !== "riunione" || !roomOk(a.stanza_id)) return { error: "Riunione non trovata" };
+      write("attivita", { id, odg: cleanOdg(odg) }); save(); kick();
+      return { ok: true };
     },
     async set_activity_state(id, stato) {
       const g = guard(); if (g) return g;
