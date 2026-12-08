@@ -220,5 +220,10 @@ button.card:hover { border-color: var(--line2); }
   .scuola .top .ideabtn { position: absolute; right: 14px; top: calc(12px + env(safe-area-inset-top)); width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; }
   .scuola .ctools:has(#monthnav[style*="none"]) { display: flex; width: auto; order: 0; }
   .scuola .ctools:has(#monthnav[style*="none"]) .monthnav { display: none; }
-  .scuola .top .room-m:not([hidden]) { background: rgba(255, 255, 255, .95); color: var(--accent-text); }
+  /* scelta della stanza: pulsante giallo girasole con testo scuro, leggibile sul verde (anche di sera) */
+  .scuola .top .room-m:not([hidden]) { -webkit-appearance: none; appearance: none; background-color: #F2C14C; color: #1E2A26;
+    border: 0; font-weight: 700; padding: 10px 40px 10px 14px; border-radius: 12px; opacity: 1; -webkit-text-fill-color: #1E2A26;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E2A26' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center; background-size: 18px; }
+  .scuola .top .room-m option { color: #1E2A26; background: #FFFFFF; }
 }
