@@ -566,21 +566,57 @@ function openActivityForm(a, preset) {
     <div class="row2"><label class="f"><span id="a-day-l">Entro il</span><input type="date" id="a-day" value="${esc(x.giorno || "")}"></label>
       <label class="f" id="a-ora-f"><span>Ora</span><input type="time" id="a-ora" value="${esc(x.ora || "")}"></label>
       <div class="f" id="a-st-f"><span>Stato</span><div class="seg" id="s-seg">${Object.entries(STATO_LABEL).map(([k, l]) => `<button type="button" data-s="${k}">${l}</button>`).join("")}</div></div></div>
-    <label class="f"><span>Descrizione (facoltativa)</span><textarea id="a-desc" rows="3">${esc(x.descrizione || "")}</textarea></label>
+    <div id="odg-f" class="odg-f"><div class="odg-h"><span>Ordine del giorno</span><small id="odg-tot"></small></div>
+      <div id="odg-list"></div>
+      <div class="odg-btns"><button type="button" class="btn" id="odg-add">+ Aggiungi punto</button><button type="button" class="btn link" id="odg-std">Inserisci i punti fissi</button></div></div>
+    <label class="f"><span id="a-desc-l">Descrizione (facoltativa)</span><textarea id="a-desc" rows="3">${esc(x.descrizione || "")}</textarea></label>
     <p class="err" id="a-err"></p>
     <div class="actions">${a ? `<button type="button" class="btn danger" id="a-del">Elimina</button>` : ""}<div class="grow"></div><button type="button" class="btn" id="a-no">Annulla</button><button class="btn primary">Salva</button></div>`);
   $("#mform").style.width = "620px";
   let tipo = x.tipo, stato = x.stato;
+  let odg = parseOdg(x.odg);
+  const drawOdg = () => {
+    const opts = sel => memberOptions(sel, $("#a-room").value, "Relatore");
+    $("#odg-list").innerHTML = odg.map((p, i) => `<div class="odg-r" data-i="${i}"><b class="odg-n">${i + 1}</b>
+      <input type="text" class="odg-t" value="${esc(p.t)}" maxlength="200" placeholder="Punto da discutere" aria-label="Punto ${i + 1}">
+      <select class="odg-chi" aria-label="Relatore">${opts(p.chi)}</select>
+      <label class="odg-min"><input type="number" min="0" max="480" step="5" value="${p.min || ""}" placeholder="min" aria-label="Minuti"><span>min</span></label>
+      <span class="odg-mv"><button type="button" data-up="${i}" aria-label="Sposta su"${i ? "" : " disabled"}>↑</button><button type="button" data-dn="${i}" aria-label="Sposta giù"${i < odg.length - 1 ? "" : " disabled"}>↓</button><button type="button" data-rm="${i}" aria-label="Togli">×</button></span></div>`).join("")
+      || `<p class="hint" style="margin:4px 0">Nessun punto ancora: aggiungi gli argomenti da discutere.</p>`;
+    const read = () => { odg = $$("#odg-list .odg-r").map(r => ({ t: $(".odg-t", r).value, chi: $(".odg-chi", r).value || null, min: parseInt($(".odg-min input", r).value, 10) || 0 })); };
+    $$("#odg-list input, #odg-list select").forEach(el => el.oninput = el.onchange = () => { read(); odgTotal(); });
+    $$("[data-up]").forEach(b => b.onclick = () => { read(); const i = +b.dataset.up; [odg[i - 1], odg[i]] = [odg[i], odg[i - 1]]; drawOdg(); });
+    $$("[data-dn]").forEach(b => b.onclick = () => { read(); const i = +b.dataset.dn; [odg[i + 1], odg[i]] = [odg[i], odg[i + 1]]; drawOdg(); });
+    $$("[data-rm]").forEach(b => b.onclick = () => { read(); odg.splice(+b.dataset.rm, 1); drawOdg(); });
+    odgTotal();
+  };
+  const odgTotal = () => { const m = odg.reduce((a, p) => a + (p.min || 0), 0), end = endTime($("#a-ora").value, m);
+    $("#odg-tot").textContent = m ? `durata prevista ${durata(m)}${end ? ` · fine verso le ${end}` : ""}` : ""; };
+  const readOdg = () => $$("#odg-list .odg-r").map(r => ({ t: $(".odg-t", r).value, chi: $(".odg-chi", r).value || null, min: parseInt($(".odg-min input", r).value, 10) || 0 }));
+  $("#odg-add").onclick = () => { odg = readOdg();
+    // il nuovo punto va prima di «Varie ed eventuali», che resta sempre in fondo
+    const last = odg.length && /^varie/i.test(odg[odg.length - 1].t.trim()) ? odg.length - 1 : odg.length;
+    odg.splice(last, 0, { t: "", chi: null, min: 15 }); drawOdg(); $$("#odg-list .odg-t")[last].focus(); };
+  $("#odg-std").onclick = () => { odg = readOdg().filter(p => p.t.trim());
+    const have = new Set(odg.map(p => p.t.toLowerCase()));
+    if (!have.has(ODG_FISSI[0].t.toLowerCase())) odg.unshift({ ...ODG_FISSI[0] });
+    if (!have.has(ODG_FISSI[1].t.toLowerCase())) odg.splice(1, 0, { ...ODG_FISSI[1] });
+    if (!have.has(ODG_FISSI[2].t.toLowerCase())) odg.push({ ...ODG_FISSI[2] });
+    drawOdg(); };
+  $("#a-ora").addEventListener("input", () => odgTotal());
   const sync = () => {
     $$("#t-seg button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
     $$("#s-seg button").forEach(b => b.classList.toggle("on", b.dataset.s === stato));
     $("#a-ora-f").hidden = tipo !== "riunione"; $("#a-st-f").hidden = tipo === "riunione"; $("#a-who-f").hidden = tipo === "riunione";
     $("#a-day-l").textContent = tipo === "attivita" ? "Entro il (facoltativo)" : "Giorno";
+    $("#odg-f").hidden = tipo !== "riunione"; $("#mform").style.width = tipo === "riunione" ? "760px" : "620px";
+    $("#a-desc-l").textContent = tipo === "riunione" ? "Note (luogo, link della videochiamata…)" : "Descrizione (facoltativa)";
+    if (tipo === "riunione" && !odg.length && !a) { odg = ODG_FISSI.slice(0, 1).concat([{ t: "", chi: null, min: 20 }], ODG_FISSI.slice(2)).map(p => ({ ...p })); drawOdg(); }
   };
   $$("#t-seg button").forEach(b => b.onclick = () => { tipo = b.dataset.t; sync(); });
   $$("#s-seg button").forEach(b => b.onclick = () => { stato = b.dataset.s; sync(); });
-  $("#a-room").onchange = () => { $("#a-who").innerHTML = memberOptions($("#a-who").value, $("#a-room").value); };
-  sync(); $("#a-tit").focus();
+  $("#a-room").onchange = () => { $("#a-who").innerHTML = memberOptions($("#a-who").value, $("#a-room").value); odg = readOdg(); drawOdg(); };
+  drawOdg(); sync(); $("#a-tit").focus();
   $("#a-no").onclick = () => a ? openActivity(a) : closeModal();
   if ($("#a-del")) $("#a-del").onclick = async () => {
     if (!confirm("Eliminare questa voce con i suoi follow-up e commenti?")) return;
@@ -589,11 +625,38 @@ function openActivityForm(a, preset) {
   };
   $("#mform").onsubmit = async e => { e.preventDefault();
     const r = await api.save_activity({ id: a && a.id, tipo, stato, titolo: $("#a-tit").value, stanza_id: $("#a-room").value,
-      assegnata_a: tipo === "riunione" ? null : $("#a-who").value, giorno: $("#a-day").value, ora: $("#a-ora").value, descrizione: $("#a-desc").value });
+      assegnata_a: tipo === "riunione" ? null : $("#a-who").value, giorno: $("#a-day").value, ora: $("#a-ora").value, descrizione: $("#a-desc").value,
+      odg: tipo === "riunione" ? readOdg().filter(p => p.t.trim()) : null });
     if (r.error) return $("#a-err").textContent = r.error;
     toast("Salvato"); await refresh();
     const saved = S.data.activities.find(z => z.id === r.id); if (saved) openActivity(saved); else closeModal();
   };
+}
+
+
+/* ---------- ordine del giorno delle riunioni ---------- */
+const ODG_FISSI = [
+  { t: "Approvazione del verbale della riunione precedente", chi: null, min: 5 },
+  { t: "Comunicazioni", chi: null, min: 10 },
+  { t: "Varie ed eventuali", chi: null, min: 10 },
+];
+function parseOdg(v) { try { const x = typeof v === "string" ? JSON.parse(v) : v; return Array.isArray(x) ? x.filter(p => p && p.t) : []; } catch (e) { return []; } }
+const durata = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? " " + (m % 60) + " min" : ""}` : `${m} min`;
+function endTime(ora, mins) { const mm = /^(\d{1,2}):(\d{2})/.exec(ora || ""); if (!mm || !mins) return ""; const t = (+mm[1]) * 60 + (+mm[2]) + mins; return `${pad(Math.floor(t / 60) % 24)}:${pad(t % 60)}`; }
+function odgHtml(a) {
+  const p = parseOdg(a.odg), tot = p.reduce((s, x) => s + (x.min || 0), 0), end = endTime(a.ora, tot);
+  const room = roomById(a.stanza_id), canWrite = room && !room.archiviata;
+  if (!p.length) return canWrite ? `<div class="ad-sec">Ordine del giorno</div><p class="hint" style="margin:0 0 6px">Ancora da preparare. <button type="button" class="btn link" id="odg-add-btn">Scrivi l'ordine del giorno</button></p>` : "";
+  return `<div class="ad-sec">Ordine del giorno${tot ? ` · ${durata(tot)}${end ? `, fine verso le ${end}` : ""}` : ""}</div>
+    <ol class="odg-v">${p.map(x => `<li><span class="odg-vt">${esc(x.t)}</span><span class="odg-vm">${x.chi ? esc(memberName(x.chi)) : ""}${x.chi && x.min ? " · " : ""}${x.min ? x.min + " min" : ""}</span></li>`).join("")}</ol>
+    <div class="odg-share"><button type="button" class="btn" id="odg-copy">Copia</button><button type="button" class="btn" id="odg-wa">Invia su WhatsApp</button></div>`;
+}
+function odgText(a) {
+  const p = parseOdg(a.odg), tot = p.reduce((s, x) => s + (x.min || 0), 0), end = endTime(a.ora, tot), room = roomById(a.stanza_id);
+  const head = [`*${a.titolo}*`, `📅 ${a.giorno ? longDate(a.giorno).replace(/^./, c => c.toUpperCase()) : ""}${a.ora ? ` alle ${a.ora}` : ""}${end ? ` (fine verso le ${end})` : ""}`];
+  if (room && !room.generale) head.push(`📁 ${room.nome}`);
+  if (a.descrizione) head.push(`📍 ${a.descrizione}`);
+  return [...head, "", "*Ordine del giorno*", ...p.map((x, i) => `${i + 1}. ${x.t}${x.chi ? ` (${memberName(x.chi)})` : ""}${x.min ? ` · ${x.min} min` : ""}`)].join("\n");
 }
 
 async function openActivity(a) {
@@ -609,6 +672,7 @@ async function openActivity(a) {
       <div><span>${a.tipo === "attivita" ? "Entro il" : "Giorno"}</span><b class="${isLate(a) ? "out" : ""}">${a.giorno ? esc(longDate(a.giorno)) : "Senza data"}</b></div>
     </div>
     ${a.descrizione ? `<p style="white-space:pre-line;margin:0 0 6px">${esc(a.descrizione)}</p>` : ""}
+    ${a.tipo === "riunione" ? odgHtml(a) : ""}
     <p class="hint" style="margin:0">Creata da ${esc(memberName(a.creata_da))}${a.completata_il ? ` · fatta ${relDay(a.completata_il)}` : ""}</p>
 
     <div class="ad-sec">Follow-up${f.length ? ` · ${f.filter(z => z.fatto).length} di ${f.length}` : ""}</div>
@@ -628,6 +692,10 @@ async function openActivity(a) {
   const reopen = async () => { await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n); else closeModal(); };
   $("#ad-close").onclick = closeModal;
   if ($("#ad-edit")) $("#ad-edit").onclick = () => openActivityForm(a);
+  if ($("#odg-copy")) $("#odg-copy").onclick = async () => { const t = odgText(a); try { await navigator.clipboard.writeText(t); } catch (e) {
+      const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); } toast("Ordine del giorno copiato"); };
+  if ($("#odg-wa")) $("#odg-wa").onclick = () => api.open_whatsapp(odgText(a));
+  if ($("#odg-add-btn")) $("#odg-add-btn").onclick = () => openActivityForm(a);
   $$("#st-seg button").forEach(b => { b.classList.toggle("on", b.dataset.s === a.stato);
     b.onclick = async () => { const r = await api.set_activity_state(a.id, b.dataset.s); if (r.error) return toast(r.error); toast(STATO_LABEL[b.dataset.s]); reopen(); }; });
   $$("[data-tg]").forEach(b => b.onclick = async () => { await api.toggle_followup(b.dataset.tg); reopen(); });
@@ -750,6 +818,13 @@ function viewImpostazioni() {
         <label class="f"><span>Ripeti la nuova password</span><input type="password" id="p-pw2" autocomplete="new-password"></label></div>
       <button class="btn" id="p-pw-save">Cambia password</button><p class="err" id="p-err"></p></div>
 
+    <div class="card devcard"><h2>Usa l'app anche su tablet o PC</h2>
+      <div class="dev-in"><img src="qr-app.png" alt="Codice QR del link dell'app" class="qr" id="dv-qr" hidden>
+        <div><p class="hint">Mandati il link e aprilo sull'altro dispositivo, oppure inquadra il codice con la fotocamera del tablet. Entri con lo stesso nome utente (<b>${esc(st.utente || "")}</b>) e la tua password.</p>
+          <div class="dev-btns"><button type="button" class="btn primary" id="dv-share" hidden>Condividi…</button><button type="button" class="btn" id="dv-wa">Mandamelo su WhatsApp</button>
+            <button type="button" class="btn" id="dv-mail">Mandamelo per email</button><button type="button" class="btn" id="dv-copy">Copia il link</button></div>
+          <p class="hint" id="dv-link" style="margin-top:8px;word-break:break-all"></p></div></div></div>
+
     <div class="card" id="biocard" hidden><h2>Accesso rapido</h2><p class="hint" id="bio-t"></p>
       <button class="btn" id="bio-go"></button> <span class="err" id="bio-err"></span></div>
 
@@ -783,6 +858,7 @@ function viewImpostazioni() {
     const r = await api.change_password(a); if (r.error) return $("#p-err").textContent = r.error;
     $("#p-pw1").value = $("#p-pw2").value = ""; $("#p-err").textContent = ""; toast("Password cambiata");
   };
+  devCard();
   $("#s-sync").onclick = syncNow;
   $("#g-guide").onclick = () => showGuide();
   $("#g-news").onclick = showPastNews;
@@ -797,6 +873,18 @@ function viewImpostazioni() {
   };
 }
 
+async function devCard() {
+  const r = await api.app_link(); const link = r.link, st = S.status;
+  if (!$("#dv-link")) return;
+  $("#dv-link").textContent = link;
+  if (link === r.default || /manitou84\.github\.io\/app-consiglioistituto\/?$/.test(link)) $("#dv-qr").hidden = false;
+  const text = `Consiglio d’Istituto 📚\nApri questo link sul tablet o sul PC:\n${link}\n\nNome utente: ${st.utente || ""}\n(la password è quella che usi già)`;
+  if (navigator.share && st.web) { $("#dv-share").hidden = false; $("#dv-share").onclick = () => navigator.share({ title: "Consiglio d’Istituto", text, url: link }).catch(() => { }); }
+  $("#dv-wa").onclick = () => { api.open_whatsapp(text); toast("Scegli la chat con te stesso (o «Messaggio a te»)"); };
+  $("#dv-mail").onclick = () => api.open_mail("Link dell'app Consiglio d’Istituto", text);
+  $("#dv-copy").onclick = async () => { try { await navigator.clipboard.writeText(link); } catch (e) {
+      const ta = document.createElement("textarea"); ta.value = link; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); } toast("Link copiato"); };
+}
 async function bioCard() {
   let b; try { b = await api.bio_status(); } catch (e) { return; }
   const c = $("#biocard"); if (!c || !b) return;

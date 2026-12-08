@@ -16,7 +16,7 @@
   const TABLES = {
     stanze: ["id", "nome", "colore", "descrizione", "generale", "archiviata", "ordine", ...SYNC_COLS],
     stanza_membri: ["id", "stanza_id", "membro_id", ...SYNC_COLS],
-    attivita: ["id", "stanza_id", "tipo", "titolo", "descrizione", "giorno", "ora", "stato", "assegnata_a", "creata_da", "completata_il", ...SYNC_COLS],
+    attivita: ["id", "stanza_id", "tipo", "titolo", "descrizione", "giorno", "ora", "stato", "assegnata_a", "creata_da", "completata_il", "odg", ...SYNC_COLS],
     followup: ["id", "attivita_id", "stanza_id", "testo", "assegnato_a", "scadenza", "fatto", "ordine", ...SYNC_COLS],
     commenti: ["id", "attivita_id", "stanza_id", "autore", "testo", "creato_il", ...SYNC_COLS],
   };
@@ -56,6 +56,14 @@
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const ts = s => s ? Date.parse(String(s).replace(" ", "T")) : 0;
   const clean = (v, n = 2000) => { v = String(v ?? "").trim(); return v ? v.slice(0, n) : null; };
+  // ordine del giorno: elenco di punti {t: titolo, chi: id membro o vuoto, min: minuti}, salvato come JSON
+  function cleanOdg(v) {
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { return null; } }
+    if (!Array.isArray(v)) return null;
+    const out = v.slice(0, 30).map(p => ({ t: clean(p && p.t, 200), chi: /^[0-9a-fA-F-]{36}$/.test((p && p.chi) || "") ? p.chi : null,
+      min: Math.max(0, Math.min(480, parseInt(p && p.min, 10) || 0)) })).filter(p => p.t);
+    return out.length ? JSON.stringify(out) : null;
+  }
   const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "").slice(0, 10)) ? String(v).slice(0, 10) : null;
   const toEmail = u => { u = String(u || "").trim().toLowerCase(); return u.includes("@") ? u : (u ? u + "@" + USER_DOMAIN : ""); };
   const toUser = e => { e = String(e || "").toLowerCase(); return e.endsWith("@" + USER_DOMAIN) ? e.slice(0, -USER_DOMAIN.length - 1) : e; };
@@ -375,7 +383,8 @@
       const row = { id, stanza_id: d.stanza_id, tipo, titolo, descrizione: clean(d.descrizione, 4000), giorno,
         ora: tipo === "riunione" ? clean(d.ora, 5) : null, stato, assegnata_a: d.assegnata_a || null,
         creata_da: old ? old.creata_da : me(),
-        completata_il: stato === "fatto" ? (old && old.stato === "fatto" ? old.completata_il : today()) : null };
+        completata_il: stato === "fatto" ? (old && old.stato === "fatto" ? old.completata_il : today()) : null,
+        odg: tipo === "riunione" ? cleanOdg(d.odg) : null };
       if (old && old.stanza_id !== row.stanza_id)
         for (const t of ["followup", "commenti"]) for (const r of Object.values(DB.t[t])) if (r.attivita_id === id) write(t, { id: r.id, stanza_id: row.stanza_id });
       write("attivita", row); save(); kick();
@@ -592,6 +601,8 @@
     async ui_get(k) { return (DB.ui || {})[k] ?? null; },
     async ui_set(k, v) { DB.ui = Object.assign({}, DB.ui, { [k]: v }); save(); return { ok: true }; },
 
+    async app_link() { return { link: appLink(), default: location.origin + location.pathname.replace(/index\.html$/, "") }; },
+    async open_mail(subject, body) { location.href = "mailto:?subject=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(body || ""); return { ok: true }; },
     async update_info() { return { version: CONFIG.version, web: true }; },
   };
   function upd4(e) {
