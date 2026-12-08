@@ -946,44 +946,38 @@ async function viewStatistiche() {
   const r = await api.admin_stats();
   if (S.view !== "statistiche") return;
   if (r.error) { $("#view").innerHTML = `<div class="card"><p class="err">${esc(r.error)}</p></div>`; return; }
-  const ps = r.persone || [], ws = r.settimane || [], tot = ps.length;
-  const att7 = ps.filter(p => p.accessi_7 > 0).length, att30 = ps.filter(p => p.accessi_30 > 0).length;
-  const regolari = ps.filter(p => p.giorni_attivi_30 >= 4).length;
-  const mai = ps.filter(p => !p.ultimo_accesso).length;
-  const comm30 = ps.reduce((a, p) => a + p.commenti_30, 0), fatte30 = ps.reduce((a, p) => a + p.fatte_30, 0);
+  const ws = r.settimane || [], tot = r.membri || 0, cur = ws[ws.length - 1] || {}, last4 = ws.slice(-4);
+  const avg = k => last4.length ? Math.round(last4.reduce((a, w) => a + (w[k] || 0), 0) / last4.length * 10) / 10 : 0;
+  const sum = k => last4.reduce((a, w) => a + (w[k] || 0), 0);
+  const pers4 = avg("persone"), ap4 = avg("aperture");
   const days = r.dal ? Math.max(1, Math.round((Date.now() - new Date(r.dal)) / 864e5)) : 0;
-  // giudizio semplice: quanti usano davvero l'app ogni settimana
-  const q = tot ? att7 / tot : 0;
-  const v = days < 14 ? ["wait", "Ancora presto per giudicare", `Le statistiche partono da ${days ? days + " giorni" : "oggi"}: dai al gruppo almeno 3–4 settimane.`]
-    : q >= .6 ? ["ok", "L'app è usata", `Questa settimana l'hanno aperta ${att7} persone su ${tot}: vale la pena continuare.`]
-    : q >= .3 ? ["wait", "Uso a metà", `Questa settimana l'hanno aperta ${att7} persone su ${tot}. Chiedi a chi non la usa cosa manca, o se preferisce WhatsApp.`]
-    : ["bad", "L'app è poco usata", `Questa settimana l'hanno aperta solo ${att7} persone su ${tot}: se continua così, forse non vale la pena tenerla.`];
-  const maxW = Math.max(1, ...ws.map(w => w.persone));
-  const wk = iso => { const d = new Date(iso); return `${d.getDate()} ${MESI_BREVI[d.getMonth()]}`; };
+  // giudizio semplice: quante persone, in media, usano l'app ogni settimana
+  const q = tot ? pers4 / tot : 0;
+  const v = days < 14 ? ["wait", "Ancora presto per giudicare", `I conteggi partono da ${days ? days + " giorni" : "oggi"}: dai al gruppo almeno 3–4 settimane.`]
+    : q >= .6 ? ["ok", "L'app è usata", `Nelle ultime 4 settimane l'hanno aperta in media ${pers4} persone su ${tot} a settimana: vale la pena continuare.`]
+    : q >= .3 ? ["wait", "Uso a metà", `In media ${pers4} persone su ${tot} a settimana. Chiedi al gruppo cosa manca, o se preferisce WhatsApp.`]
+    : ["bad", "L'app è poco usata", `In media solo ${pers4} persone su ${tot} a settimana: se continua così, forse non vale la pena tenerla.`];
+  const maxP = Math.max(1, tot, ...ws.map(w => w.persone)), maxA = Math.max(1, ...ws.map(w => w.aperture));
+  const wk = iso => { const d = new Date(iso + "T12:00:00"); return `${d.getDate()} ${MESI_BREVI[d.getMonth()]}`; };
+  const d = r.dispositivi || {}, dTot = Object.values(d).reduce((a, b) => a + b, 0);
+  const dev = Object.entries(d).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
   $("#view").innerHTML = `
     <div class="admin-band"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/></svg>
-      <span>Visibili solo a te. Si annota solo chi apre l'app, quando e da che dispositivo: niente posizioni, niente contenuti privati.</span></div>
+      <span>Statistiche anonime: solo totali del gruppo, nessun dato sulle singole persone.</span></div>
     <div class="card verdict ${v[0]}"><h2>${v[1]}</h2><p class="hint">${v[2]}</p></div>
     <div class="kpis">
-      <div class="card kpi"><span>Attivi questa settimana</span><b>${att7}<small>/${tot}</small></b></div>
-      <div class="card kpi"><span>Attivi in 30 giorni</span><b>${att30}<small>/${tot}</small></b></div>
-      <div class="card kpi"><span>Usano l'app spesso</span><b>${regolari}</b><small>4+ giorni al mese</small></div>
-      <div class="card kpi"><span>Commenti · attività fatte</span><b>${comm30} · ${fatte30}</b><small>ultimi 30 giorni</small></div>
+      <div class="card kpi"><span>Persone attive questa settimana</span><b>${cur.persone || 0}<small>/${tot}</small></b></div>
+      <div class="card kpi"><span>Aperture questa settimana</span><b>${cur.aperture || 0}</b><small>media ${ap4} a settimana</small></div>
+      <div class="card kpi"><span>Commenti · attività fatte</span><b>${sum("commenti")} · ${sum("fatte")}</b><small>ultime 4 settimane</small></div>
+      <div class="card kpi"><span>Membri</span><b>${tot}</b><small>${r.invitati ? `+ ${r.invitati} ${r.invitati === 1 ? "invito" : "inviti"} in attesa` : "tutti attivi"}</small></div>
     </div>
     <div class="card"><h2>Persone attive per settimana</h2>
-      <div class="wbars">${ws.map(w => `<div class="wb" title="${w.accessi} aperture, ${w.commenti} commenti"><i style="height:${Math.round(w.persone / maxW * 100)}%"></i><b>${w.persone}</b><span>${wk(w.settimana)}</span></div>`).join("")}</div></div>
-    <div class="card" style="margin-top:16px"><h2>Per persona</h2>${mai ? `<p class="hint">${mai} ${mai === 1 ? "persona non ha" : "persone non hanno"} ancora mai aperto l'app.</p>` : ""}
-      <div style="overflow-x:auto"><table class="users">
-      <thead><tr><th>Utente</th><th>Ultimo accesso</th><th>Giorni attivi (30 gg)</th><th>Aperture 7 / 30 gg</th><th>Commenti</th><th>Fatte · aperte</th><th>Dispositivi</th></tr></thead>
-      <tbody>${ps.map(p => { const m = memberById(p.id) || {}; const lvl = p.giorni_attivi_30 >= 4 ? "ok" : p.accessi_30 ? "wait" : "muted";
-        return `<tr class="${p.accessi_30 ? "" : "closed"}">
-        <td><div class="u"><span class="av lg" style="background:${m.colore || "#5C6470"}">${esc(initials(p.nome))}</span><div><b>${esc(p.nome)}</b><small>${esc(p.utente)}</small></div></div></td>
-        <td class="muted">${p.ultimo_accesso ? timeAgo(p.ultimo_accesso) : "mai"}</td>
-        <td><span class="badge ${lvl}">${p.giorni_attivi_30}</span><span class="dbar"><i style="width:${Math.min(100, p.giorni_attivi_30 / 20 * 100)}%"></i></span></td>
-        <td class="muted">${p.accessi_7} / ${p.accessi_30}</td><td class="muted">${p.commenti_30}</td>
-        <td class="muted">${p.fatte_30} · ${p.aperte}</td>
-        <td class="muted">${(p.dispositivi || []).map(d => DEV[d] || d).join(", ") || "—"}</td></tr>`; }).join("")}</tbody></table></div>
-      <p class="hint" style="margin-top:10px">«Giorni attivi» conta in quanti giorni diversi la persona ha aperto l'app nell'ultimo mese: è il dato più utile per capire se l'app entra nelle abitudini.</p></div>`;
+      <div class="wbars">${ws.map(w => `<div class="wb" title="${w.aperture} aperture, ${w.commenti} commenti"><i style="height:${Math.round(w.persone / maxP * 100)}%"></i><b>${w.persone}</b><span>${wk(w.settimana)}</span></div>`).join("")}</div></div>
+    <div class="card" style="margin-top:16px"><h2>Aperture dell'app per settimana</h2>
+      <div class="wbars">${ws.map(w => `<div class="wb"><i style="height:${Math.round(w.aperture / maxA * 100)}%;background:var(--coral)"></i><b>${w.aperture}</b><span>${wk(w.settimana)}</span></div>`).join("")}</div>
+      <p class="hint" style="margin-top:10px">Si conta al massimo un'apertura all'ora per persona, così chi apre e chiude spesso non gonfia i numeri.</p></div>
+    <div class="card" style="margin-top:16px"><h2>Da dove la usano (ultime 4 settimane)</h2>
+      ${dTot ? `<div class="devs">${dev.map(([k, n]) => `<div class="dv"><span>${DEV[k] || k}</span><span class="dbar"><i style="width:${Math.round(n / dTot * 100)}%"></i></span><b>${Math.round(n / dTot * 100)}%</b></div>`).join("")}</div>` : `<p class="muted">Ancora nessun dato.</p>`}</div>`;
 }
 
 /* ---------- aggiornamento del programma: barra di avanzamento e conto alla rovescia al riavvio ---------- */
@@ -1061,11 +1055,10 @@ async function viewUtenti() {
         <div class="row2" style="margin-top:10px;align-items:end"><label class="f"><span>Link (di base l'app per telefono, tablet e PC)</span><input type="text" id="i-link" placeholder="https://…" value="${esc(r.app_link || "")}"></label>
           <div class="f"><span>&nbsp;</span><button class="btn" id="i-link-save">Salva link</button></div></div></details></div>
     <div class="card" style="margin-top:16px"><h2>Utenti</h2><div style="overflow-x:auto"><table class="users">
-      <thead><tr><th>Utente</th><th>Stanze</th><th>Stato</th><th>Ultimo accesso</th><th style="text-align:right">Azioni</th></tr></thead>
+      <thead><tr><th>Utente</th><th>Stanze</th><th>Stato</th><th style="text-align:right">Azioni</th></tr></thead>
       <tbody>${ms.map(m => `<tr class="${m.stato === "chiuso" ? "closed" : ""}">
         <td><div class="u"><span class="av lg" style="background:${m.colore || "#5C6470"}">${esc(initials(m.nome))}</span><div><b>${esc(m.nome)}</b>${m.io ? " (tu)" : ""}<small>${esc(m.utente)}</small></div></div></td>
         <td class="muted">${esc(m.stanze.join(", "))}</td><td>${badge(m)}</td>
-        <td class="muted">${m.ultimo_accesso ? timeAgo(m.ultimo_accesso) : "—"}</td>
         <td><div class="acts">
           ${m.stato === "invitato" ? `<button class="btn" data-code="${m.id}">Nuovo codice di attivazione</button>` : ""}
           ${m.stato === "attivo" && !m.io ? `<button class="btn" data-code="${m.id}">Codice nuova password</button>` : ""}

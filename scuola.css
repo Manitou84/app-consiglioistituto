@@ -186,7 +186,7 @@ button.card:hover { border-color: var(--line2); }
   .toolbar2 { gap: 8px; }
   .settings { max-width: none; }
   .admin-band, .pw-note { font-size: 13px; }
-  .users th:nth-child(2), .users td:nth-child(2), .users th:nth-child(4), .users td:nth-child(4) { display: none; }
+  .users th:nth-child(2), .users td:nth-child(2) { display: none; }
   .users .acts { justify-content: flex-start; }
   /* calendario compatto: le voci diventano righine colorate */
   .cal-h div { padding: 6px 4px; font-size: 11px; text-align: center; }
