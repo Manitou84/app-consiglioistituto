@@ -210,7 +210,9 @@ button.card:hover { border-color: var(--line2); }
   /* intestazione verde lavagna con angoli arrotondati, come nel mockup */
   .scuola .top { background: var(--side); border-bottom: 0; border-radius: 0 0 22px 22px; color: var(--side-text); padding-bottom: 4px; }
   .scuola .top h1 { color: var(--side-text); }
-  .scuola .top .hello, .scuola .top .hello b { color: var(--side-muted); }
+  /* data in alto: testo pieno e più grande, leggibile sul verde (prima era grigio-verde sottile e sembrava sfocato) */
+  .scuola .top .hello { font-size: 13px; font-weight: 600; color: #FFFFFF; -webkit-font-smoothing: antialiased; letter-spacing: .01em; }
+  .scuola .top .hello b { color: #F2C14C; font-weight: 700; }
   .scuola .top .helpbtn { background: rgba(255, 255, 255, .14); border-color: transparent; color: var(--side-text); }
   .scuola .top .subtabs button { color: var(--side-muted); }
   .scuola .top .subtabs button.on { color: var(--side-text); border-bottom-color: var(--yellow); }
