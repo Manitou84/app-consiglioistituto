@@ -37,7 +37,15 @@
   let DB;
   try { DB = JSON.parse(localStorage.getItem(STORE_KEY)) || empty(); } catch (e) { DB = empty(); }
   for (const k of Object.keys(TABLES)) DB.t[k] = DB.t[k] || {};
-  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(DB)); } catch (e) { console.warn(e); } };
+  // Con Face ID / impronta attivo (DB.bio.prf) le chiavi della sessione si salvano solo cifrate (DB.bio.ct),
+  // con una chiave che il telefono dà solo dopo il riconoscimento: in chiaro restano solo in memoria.
+  let bioKey = null, unlocked = false;
+  const save = () => {
+    try {
+      const copy = Object.assign({}, DB, { session: DB.bio && DB.bio.prf ? null : DB.session });
+      localStorage.setItem(STORE_KEY, JSON.stringify(copy));
+    } catch (e) { console.warn(e); }
+  };
   const live = t => Object.values(DB.t[t]).filter(r => !r.deleted_at);
   let syncing = false, syncError = null, kickTimer = null;
 
@@ -98,7 +106,10 @@
   }
 
   /* ---------- sessione ---------- */
-  function saveSession(s) { s.expires_local = Date.now() + (Number(s.expires_in || 3600) - 120) * 1000; DB.session = s; save(); }
+  function saveSession(s) {
+    s.expires_local = Date.now() + (Number(s.expires_in || 3600) - 120) * 1000; DB.session = s;
+    if (DB.bio && DB.bio.prf && bioKey) sealSession().then(save); else save();   // Supabase cambia la chiave a ogni rinnovo: si ricifra
+  }
   async function token() {
     if (!DB.session) throw new ApiError(401, "Non sei collegato");
     if (Date.now() >= (DB.session.expires_local || 0)) {
@@ -122,14 +133,33 @@
     if (DB.me && DB.me.membro_id && DB.me.membro_id !== m.id) wipe();
     saveSession(s);
     DB.me = { membro_id: m.id, nome: m.nome, ruolo: m.ruolo, email };
-    DB.closed = false; save();
+    DB.closed = false; unlocked = true;
+    if (DB.bio && DB.bio.prf && !bioKey) DB.bio = null;   // entrato con la password senza sbloccare: Face ID va riattivato
+    if (DB.bio && DB.bio.prf && bioKey) await sealSession();
+    save();
     await syncSafely();
+    reportUse(true);
     return status();
+  }
+
+  /* ---------- statistiche: si annota solo chi apre l'app, quando e da che tipo di dispositivo ---------- */
+  let usedAt = 0;
+  function device() {
+    const ua = navigator.userAgent;
+    if (/iPhone/.test(ua)) return "iphone";
+    if (/Android/.test(ua)) return /Mobile/.test(ua) ? "android" : "tablet";
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "tablet";
+    return "computer";
+  }
+  async function reportUse(force) {
+    if (!DB.session || locked() || (!force && Date.now() - usedAt < 30 * 60000)) return;
+    usedAt = Date.now();
+    try { await rpc("registra_uso", { dispositivo: device() }, await token()); } catch (e) { /* database senza aggiornamento 4 oppure offline */ }
   }
 
   /* ---------- sincronizzazione ---------- */
   async function syncSafely() {
-    if (syncing || !DB.session) return;
+    if (syncing || !DB.session || locked()) return;
     syncing = true;
     try { await doSync(); syncError = null; DB.lastSync = nowIso(); }
     catch (e) {
@@ -160,7 +190,7 @@
     const rows = await select("membri", { select: MEMBRI_COLS.join(","), order: "nome.asc" }, tk);
     const uid = DB.session && DB.session.user && DB.session.user.id;
     const mine = rows.find(r => r.user_id === uid);
-    if (!mine || mine.stato === "chiuso") { wipe(); DB.closed = true; DB.session = null; save(); return false; }
+    if (!mine || mine.stato === "chiuso") { wipe(); DB.closed = true; DB.session = null; DB.bio = null; bioKey = null; save(); return false; }
     DB.members = rows.map(r => Object.fromEntries(MEMBRI_COLS.map(c => [c, cleanVal(c, r[c])])));
     DB.me = Object.assign(DB.me || {}, { membro_id: mine.id, nome: mine.nome, ruolo: mine.ruolo });
     return true;
@@ -237,9 +267,11 @@
   const net = e => e instanceof Offline ? { error: "Serve la connessione a internet" } : null;
 
   /* ---------- stato ---------- */
+  const locked = () => !!(DB.bio && !unlocked);
   function status() {
     return {
-      configured: true, web: true, logged_in: !!DB.session, closed: !!DB.closed,
+      configured: true, web: true, logged_in: !!DB.session || locked(), closed: !!DB.closed,
+      bio_locked: locked(), bio_enabled: !!DB.bio, bio_name: bioName(),
       email: DB.me && DB.me.email, utente: toUser(DB.me && DB.me.email), membro_id: me(), nome: DB.me && DB.me.nome,
       ruolo: DB.me && DB.me.ruolo, is_admin: isAdmin(), last_sync: DB.lastSync, pending: DB.session ? pending() : 0,
       syncing, error: syncError, supabase_url: CONFIG.supabaseUrl,
@@ -254,7 +286,7 @@
 
     async load() {
       const st = status();
-      if (!st.logged_in) return { status: st };
+      if (!st.logged_in || st.bio_locked) return { status: st };
       const members = DB.members.map(m => ({ id: m.id, nome: m.nome, email: m.email, ruolo: m.ruolo, stato: m.stato, colore: m.colore, utente: toUser(m.email) }))
         .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "it"));
       const active = members.filter(m => m.stato === "attivo").map(m => m.id);
@@ -317,7 +349,7 @@
       const n = pending();
       if (n && !force) return { confirm: n };
       wipe(); const keepUser = DB.me && DB.me.email;
-      DB.session = null; DB.me = keepUser ? { email: keepUser } : null; DB.lastSync = null; save();
+      DB.session = null; DB.me = keepUser ? { email: keepUser } : null; DB.lastSync = null; DB.bio = null; bioKey = null; unlocked = false; save();
       return { ok: true };
     },
 
@@ -505,13 +537,164 @@
       await syncSafely(); return { ok: true };
     },
 
+    async admin_stats() {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      let r;
+      try { r = await rpc("statistiche_uso", {}, await token()); }
+      catch (e) {
+        if (e instanceof Offline) return { error: "Serve la connessione a internet per le statistiche" };
+        if (/Could not find the function|404/.test(e.message)) return { error: "Il database va aggiornato: esegui supabase_aggiornamento_4.sql nel SQL Editor" };
+        return { error: e.message };
+      }
+      (r.persone || []).forEach(p => p.utente = toUser(p.email));
+      return r;
+    },
+
+    /* ---------- cassetto delle idee ---------- */
+    async idea_send(tipo, testo) {
+      if (!DB.session) return { error: "Non sei collegato" };
+      try { await rpc("invia_idea", { p_tipo: tipo, p_testo: String(testo || "").slice(0, 2000) }, await token()); }
+      catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async ideas() {   // le mie; per l'amministratore tutte
+      if (!DB.session) return { error: "Non sei collegato" };
+      try {
+        const q = { select: "id,autore,tipo,testo,stato,risposta,creata_il,aggiornata_il", order: "creata_il.desc", limit: "300" };
+        if (!isAdmin()) q.autore = "eq." + me();
+        return { ideas: await select("idee", q, await token()) };
+      } catch (e) { return net(e) || upd4(e); }
+    },
+    async admin_idea_state(id, stato, risposta) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      try { await rpc("stato_idea", { p_id: id, p_stato: stato, p_risposta: risposta || "" }, await token()); }
+      catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    /* ---------- novità dopo un aggiornamento ---------- */
+    async news(all) {
+      if (!DB.session) return { news: [] };
+      try { return { news: await select("novita", { select: "id,titolo,voci,creata_il", order: "creata_il.desc", limit: all ? "30" : "1" }, await token()) }; }
+      catch (e) { return { news: [], error: (net(e) || upd4(e)).error }; }
+    },
+    async admin_news_publish(titolo, voci) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      try { await rpc("pubblica_novita", { p_titolo: titolo, p_voci: voci }, await token()); }
+      catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async admin_news_delete(id) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      try { await rpc("elimina_novita", { p_id: id }, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    /* ---------- piccole preferenze di questo dispositivo (guida vista, ultima novità letta…) ---------- */
+    async ui_get(k) { return (DB.ui || {})[k] ?? null; },
+    async ui_set(k, v) { DB.ui = Object.assign({}, DB.ui, { [k]: v }); save(); return { ok: true }; },
+
     async update_info() { return { version: CONFIG.version, web: true }; },
   };
+  function upd4(e) {
+    if (e.status === 404 || /Could not find|does not exist|relation/.test(e.message)) return { error: "Il database va aggiornato: l'amministratore deve eseguire supabase_aggiornamento_4.sql" };
+    return { error: e.message };
+  }
+
+
+  /* ---------- Face ID / impronta (WebAuthn, passkey del telefono) ----------
+     Si crea una passkey che resta nel telefono. Dove il telefono lo permette (estensione PRF:
+     iPhone con iOS 18 o più recente, Android con Chrome recente) la passkey produce anche una chiave segreta,
+     da cui si ricava la chiave AES che cifra le chiavi della sessione: senza volto o impronta non si decifrano.
+     Dove PRF manca, Face ID fa solo da serratura dell'app (la sessione resta nel telefono). */
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const rand = n => crypto.getRandomValues(new Uint8Array(n));
+  function bioName() { return /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? "Face ID / Touch ID" : "impronta o volto"; }
+  async function bioAvailable() {
+    try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
+    catch (e) { return false; }
+  }
+  async function deriveKey(prfOut, salt) {
+    const base = await crypto.subtle.importKey("raw", prfOut, "HKDF", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode("cdi-sessione") },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function sealSession() {
+    if (!bioKey || !DB.session) return;
+    const iv = rand(12);
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, bioKey, new TextEncoder().encode(JSON.stringify(DB.session)));
+    DB.bio.iv = b64(iv); DB.bio.ct = b64(ct);
+  }
+  async function bioAssert(credId, salt) {
+    const cred = await navigator.credentials.get({ publicKey: {
+      challenge: rand(32), rpId: location.hostname, userVerification: "required", timeout: 60000,
+      allowCredentials: [{ type: "public-key", id: unb64(credId) }],
+      extensions: { prf: { eval: { first: unb64(salt) } } } } });
+    const r = cred.getClientExtensionResults && cred.getClientExtensionResults();
+    return r && r.prf && r.prf.results && r.prf.results.first || null;
+  }
+  const bioError = e => (e && e.name === "NotAllowedError") ? "Riconoscimento annullato o non riuscito: riprova" : ("Non riesco a usare " + bioName() + ": " + (e && e.message || e));
+
+  Object.assign(API, {
+    async bio_status() { return { available: await bioAvailable(), enabled: !!DB.bio, strong: !!(DB.bio && DB.bio.prf), name: bioName() }; },
+
+    async bio_enable() {
+      if (!DB.session) return { error: "Prima accedi con nome utente e password" };
+      if (!(await bioAvailable())) return { error: "Questo dispositivo non ha " + bioName() + " (o non è attivo nelle impostazioni)" };
+      const salt = rand(32);
+      try {
+        const cred = await navigator.credentials.create({ publicKey: {
+          challenge: rand(32), rp: { name: "Consiglio d'Istituto", id: location.hostname },
+          user: { id: rand(16), name: toUser(DB.me && DB.me.email) || "utente", displayName: (DB.me && DB.me.nome) || "Consiglio d'Istituto" },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+          authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "preferred", userVerification: "required" },
+          timeout: 60000, extensions: { prf: { eval: { first: salt } } } } });
+        const credId = b64(cred.rawId);
+        const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+        let out = ext.prf && ext.prf.results && ext.prf.results.first;
+        if (!out && ext.prf && ext.prf.enabled) out = await bioAssert(credId, b64(salt));   // alcuni telefoni la danno solo al primo uso
+        DB.bio = { credId, salt: b64(salt), prf: !!out };
+        if (out) { bioKey = await deriveKey(out, salt); await sealSession(); }
+        unlocked = true; save();
+        return { ok: true, strong: !!out, name: bioName() };
+      } catch (e) { return { error: bioError(e) }; }
+    },
+
+    async bio_disable() {
+      DB.bio = null; bioKey = null; unlocked = !!DB.session; save();
+      return { ok: true };
+    },
+
+    async bio_unlock() {
+      if (!DB.bio) return status();
+      try {
+        const out = await bioAssert(DB.bio.credId, DB.bio.salt);
+        if (DB.bio.prf) {
+          if (!out) return { error: "Il riconoscimento non ha restituito la chiave: entra con la password" };
+          bioKey = await deriveKey(out, unb64(DB.bio.salt));
+          const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(DB.bio.iv) }, bioKey, unb64(DB.bio.ct));
+          DB.session = JSON.parse(new TextDecoder().decode(pt));
+        }
+        unlocked = true;
+        await syncSafely();
+        reportUse(true);
+        return status();
+      } catch (e) { return { error: bioError(e) }; }
+    },
+  });
 
   window.WEBAPI = API;
   // sincronizza da solo: all'apertura, ogni minuto con l'app aperta, e quando si torna sull'app
-  setInterval(() => { if (document.visibilityState === "visible") syncSafely(); }, 60000);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncSafely(); });
+  // con Face ID attivo, se l'app resta in sottofondo più di 5 minuti si richiude
+  let hiddenAt = 0;
+  setInterval(() => { if (document.visibilityState === "visible") { syncSafely(); reportUse(); } }, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+    if (DB.bio && unlocked && hiddenAt && Date.now() - hiddenAt > 5 * 60000) {
+      unlocked = false;
+      if (DB.bio.prf) { DB.session = null; bioKey = null; }
+    }
+    syncSafely(); reportUse();
+  });
   window.addEventListener("online", syncSafely);
-  if (DB.session) syncSafely();
+  if (DB.session) { syncSafely(); reportUse(); }
 })();

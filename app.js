@@ -30,8 +30,9 @@ const SECTIONS = [
   { id: "attivita", label: "Attività", short: "Attività", icon: "attivita", tabs: [["attivita", "Attività"]] },
   { id: "riepilogo", label: "Riepilogo", short: "Riepilogo", icon: "riepilogo", tabs: [["riepilogo", "Riepilogo"]] },
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
-  { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["utenti", "Utenti"]] },
+  { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"]] },
 ];
+const ADMIN_TABS = ["utenti", "statistiche", "idee"];
 const sectionOf = v => SECTIONS.find(g => g.tabs.some(t => t[0] === v)) || SECTIONS[0];
 const ROOM_VIEWS = ["calendario", "agenda", "attivita", "riepilogo"];   // qui conta la stanza scelta in alto
 const MONTH_VIEWS = ["calendario"];
@@ -126,8 +127,39 @@ function renderLogin(msg, email, info) {
     const b = $("#l-btn"); b.disabled = true; b.textContent = "Accesso e primo scaricamento dati…";
     const r = await api.login($("#l-email").value, $("#l-pass").value);
     if (r.error) { b.disabled = false; b.textContent = "Accedi"; $("#l-err").textContent = r.error; return; }
+    S.status = r; await enterApp();
+  };
+}
+
+/* ---------- Face ID / impronta / Touch ID ---------- */
+function renderLock(msg) {
+  const st = S.status;
+  loginBox(`<h1>${APP_TITLE}</h1>
+    <p class="muted">Ciao${st.nome ? " " + esc(st.nome.split(" ")[0]) : ""}! Sblocca per entrare.</p>
+    <button type="button" class="btn primary bio-btn" id="b-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1M15 9v1M12 9v4h-1M9 16c1.6 1.3 4.4 1.3 6 0"/></svg>
+      Sblocca con ${esc(st.bio_name || "Face ID")}</button>
+    <p class="err" id="l-err">${esc(msg || "")}</p>
+    <div class="lk"><button type="button" class="btn link" id="b-pw">Entra con la password</button></div>`);
+  $("#login-form").onsubmit = e => e.preventDefault();
+  $("#b-go").onclick = async () => {    // dal tocco sul pulsante: iPhone chiede Face ID solo così
+    const b = $("#b-go"); b.disabled = true;
+    const r = await api.bio_unlock(); b.disabled = false;
+    if (r.error) return $("#l-err").textContent = r.error;
     S.status = r; enterApp();
   };
+  $("#b-pw").onclick = () => renderLogin("", st.utente);
+  if (!st.web) $("#b-go").click();     // sul Mac Touch ID si può chiedere subito
+}
+async function offerBio() {
+  let b; try { b = await api.bio_status(); } catch (e) { return; }
+  const key = "bio-proposto:" + (S.status.utente || "");
+  if (!b || !b.available || b.enabled || await api.ui_get(key)) return;
+  await api.ui_set(key, 1);
+  modal(`<h2>Entrare più in fretta?</h2>
+    <p class="hint">Puoi aprire l'app con <b>${esc(b.name)}</b> invece di scrivere la password ogni volta. La password resta valida e la puoi sempre usare.</p>
+    <div class="mact"><button class="btn" id="bo-no">Non ora</button><button class="btn primary" id="bo-si">Attiva ${esc(b.name)}</button></div>`);
+  $("#bo-no").onclick = closeModal;
+  $("#bo-si").onclick = async () => { const r = await api.bio_enable(); closeModal(); toast(r.error || `${b.name} attivo`); };
 }
 
 function renderFirst(email, msg) {
@@ -150,8 +182,39 @@ function renderFirst(email, msg) {
     const r = await api.signup($("#l-email").value, $("#l-pass").value, $("#l-code").value);
     if (r.error) return fail(r.error);
     if (r.confirm_email) return renderLogin("", $("#l-email").value, "Account creato, ma Supabase chiede ancora la conferma via email: l'amministratore deve spegnere «Confirm email» in Supabase (Authentication › Sign In / Providers › Email), poi accedi qui.");
+    S.status = r; await enterApp();
+  };
+}
+
+/* ---------- Face ID / impronta / Touch ID ---------- */
+function renderLock(msg) {
+  const st = S.status;
+  loginBox(`<h1>${APP_TITLE}</h1>
+    <p class="muted">Ciao${st.nome ? " " + esc(st.nome.split(" ")[0]) : ""}! Sblocca per entrare.</p>
+    <button type="button" class="btn primary bio-btn" id="b-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1M15 9v1M12 9v4h-1M9 16c1.6 1.3 4.4 1.3 6 0"/></svg>
+      Sblocca con ${esc(st.bio_name || "Face ID")}</button>
+    <p class="err" id="l-err">${esc(msg || "")}</p>
+    <div class="lk"><button type="button" class="btn link" id="b-pw">Entra con la password</button></div>`);
+  $("#login-form").onsubmit = e => e.preventDefault();
+  $("#b-go").onclick = async () => {    // dal tocco sul pulsante: iPhone chiede Face ID solo così
+    const b = $("#b-go"); b.disabled = true;
+    const r = await api.bio_unlock(); b.disabled = false;
+    if (r.error) return $("#l-err").textContent = r.error;
     S.status = r; enterApp();
   };
+  $("#b-pw").onclick = () => renderLogin("", st.utente);
+  if (!st.web) $("#b-go").click();     // sul Mac Touch ID si può chiedere subito
+}
+async function offerBio() {
+  let b; try { b = await api.bio_status(); } catch (e) { return; }
+  const key = "bio-proposto:" + (S.status.utente || "");
+  if (!b || !b.available || b.enabled || await api.ui_get(key)) return;
+  await api.ui_set(key, 1);
+  modal(`<h2>Entrare più in fretta?</h2>
+    <p class="hint">Puoi aprire l'app con <b>${esc(b.name)}</b> invece di scrivere la password ogni volta. La password resta valida e la puoi sempre usare.</p>
+    <div class="mact"><button class="btn" id="bo-no">Non ora</button><button class="btn primary" id="bo-si">Attiva ${esc(b.name)}</button></div>`);
+  $("#bo-no").onclick = closeModal;
+  $("#bo-si").onclick = async () => { const r = await api.bio_enable(); closeModal(); toast(r.error || `${b.name} attivo`); };
 }
 
 function renderForgot(email, msg) {
@@ -196,7 +259,7 @@ function renderShell() {
             <div class="title-row"><h1 id="title"></h1><span class="roomchip" id="roomchip" hidden></span><button class="helpbtn" id="helpbtn" title="Come si usa questa sezione"><b>i</b> Aiuto</button></div>
             <select class="room-m" id="room-m" aria-label="Stanza"></select>
             <nav class="subtabs" id="subtabs"></nav></div>
-          <div class="ctools"><div class="monthnav" id="monthnav">
+          <div class="ctools"><button class="iconbtn ideabtn" id="ideabtn" title="Cassetto delle idee" aria-label="Cassetto delle idee"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></button><div class="monthnav" id="monthnav">
             <button class="iconbtn" id="m-prev" title="Mese precedente" aria-label="Mese precedente">‹</button>
             <b id="m-label"></b>
             <button class="iconbtn" id="m-next" title="Mese successivo" aria-label="Mese successivo">›</button></div></div>
@@ -235,6 +298,7 @@ function greeting() {
 function goView(v) { S.view = v; S.lastTab = S.lastTab || {}; S.lastTab[sectionOf(v).id] = v; pageEnter(); renderView(); const m = $("#cmain"); if (m) m.scrollTop = 0; }
 
 function bindShell() {
+  $("#ideabtn").onclick = () => isAdmin() ? goView("idee") : openIdeas();
   $$(".nav[data-sec]").forEach(b => b.onclick = () => { const g = SECTIONS.find(x => x.id === b.dataset.sec); goView((S.lastTab || {})[g.id] || g.tabs[0][0]); });
   $("#m-prev").onclick = () => { S.month = shiftMonth(S.month, -1); renderView(); };
   $("#m-next").onclick = () => { S.month = shiftMonth(S.month, 1); renderView(); };
@@ -284,6 +348,7 @@ function openHelp() {
 async function refresh() {
   S.data = await api.load();
   S.status = S.data.status;
+  if (S.status.bio_locked) { S.data = null; return renderLock(); }
   if (!S.status.logged_in) { S.data = null; return renderLogin(S.status.closed ? "Il tuo profilo è stato chiuso dall'amministratore." : ""); }
   if (S.room && !roomById(S.room)) S.room = "";
   renderView();
@@ -320,7 +385,7 @@ function myOpenCount() {
 
 function renderView() {
   if (!S.data) return;
-  if (S.view === "utenti" && !isAdmin()) S.view = "impostazioni";
+  if (ADMIN_TABS.includes(S.view) && !isAdmin()) S.view = "impostazioni";
   const sec = sectionOf(S.view);
   S.lastTab = S.lastTab || {}; S.lastTab[sec.id] = S.view;
   $$(".nav[data-sec]").forEach(b => b.classList.toggle("on", b.dataset.sec === sec.id));
@@ -334,7 +399,7 @@ function renderView() {
   const rm = $("#room-m");
   rm.hidden = !ROOM_VIEWS.includes(S.view);
   rm.innerHTML = `<option value="">Tutte le stanze</option>` + openRooms().map(r => `<option value="${r.id}"${r.id === S.room ? " selected" : ""}>${esc(r.nome)}</option>`).join("");
-  const tabs = sec.tabs.filter(([k]) => k !== "utenti" || isAdmin());
+  const tabs = sec.tabs.filter(([k]) => !ADMIN_TABS.includes(k) || isAdmin());
   $("#subtabs").innerHTML = tabs.length > 1 ? tabs.map(([k, label]) => `<button data-tab="${k}" class="${k === S.view ? "on" : ""}">${label}</button>`).join("") : "";
   $$("#subtabs [data-tab]").forEach(b => b.onclick = () => goView(b.dataset.tab));
   const n = myOpenCount();
@@ -343,7 +408,7 @@ function renderView() {
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(openRooms().length && ["home", "calendario", "agenda", "attivita"].includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee })[S.view]();
 }
 
 /* ==========================================================================
@@ -685,6 +750,13 @@ function viewImpostazioni() {
         <label class="f"><span>Ripeti la nuova password</span><input type="password" id="p-pw2" autocomplete="new-password"></label></div>
       <button class="btn" id="p-pw-save">Cambia password</button><p class="err" id="p-err"></p></div>
 
+    <div class="card" id="biocard" hidden><h2>Accesso rapido</h2><p class="hint" id="bio-t"></p>
+      <button class="btn" id="bio-go"></button> <span class="err" id="bio-err"></span></div>
+
+    <div class="card"><h2>Guida e novità</h2>
+      <p class="hint">Rivedi la mini guida dell'inizio, o le novità degli ultimi aggiornamenti. Hai un'idea per migliorare l'app? Usa il cassetto delle idee (la lampadina in alto).</p>
+      <button class="btn" id="g-guide">Rivedi la guida</button> <button class="btn" id="g-news">Novità passate</button> <button class="btn" id="g-idea">Cassetto delle idee</button></div>
+
     <div class="card"><h2>Sincronizzazione</h2>
       <p class="hint">I dati sono salvati su questo ${st.web ? "dispositivo" : "Mac"} e si allineano con Supabase ${st.web ? "ogni minuto" : "ogni 5 minuti"} e dopo ogni modifica. Si scaricano solo le stanze di cui fai parte.
         ${st.last_sync ? `Ultima sincronizzazione: ${new Date(st.last_sync).toLocaleString("it-IT")}.` : ""} ${st.pending ? `<b>${st.pending} modifiche in attesa di invio.</b>` : ""}</p>
@@ -712,6 +784,10 @@ function viewImpostazioni() {
     $("#p-pw1").value = $("#p-pw2").value = ""; $("#p-err").textContent = ""; toast("Password cambiata");
   };
   $("#s-sync").onclick = syncNow;
+  $("#g-guide").onclick = () => showGuide();
+  $("#g-news").onclick = showPastNews;
+  $("#g-idea").onclick = openIdeas;
+  bioCard();
   api.update_info().then(r => { if ($("#upd-ver")) $("#upd-ver").textContent = r.version || "senza numero"; });
   if ($("#upd-go")) $("#upd-go").onclick = updateProgram;
   $("#logout").onclick = async () => {
@@ -719,6 +795,195 @@ function viewImpostazioni() {
     if (r.confirm) { if (!confirm(`Ci sono ${r.confirm} modifiche non ancora inviate: uscendo andranno perse. Esci comunque?`)) return; r = await api.logout(true); }
     S.data = null; renderLogin("", S.status.utente, "Sei uscito. I dati restano su Supabase.");
   };
+}
+
+async function bioCard() {
+  let b; try { b = await api.bio_status(); } catch (e) { return; }
+  const c = $("#biocard"); if (!c || !b) return;
+  c.hidden = false;
+  if (!b.available && !b.enabled) { $("#bio-t").textContent = `Questo ${S.status.web ? "dispositivo" : "Mac"} non ha Face ID, Touch ID o impronta attivi.`; $("#bio-go").hidden = true; return; }
+  $("#bio-t").innerHTML = b.enabled
+    ? `Attivo: l'app si apre con <b>${esc(b.name)}</b>.${S.status.web ? (b.strong ? " Le chiavi di accesso sono cifrate e si aprono solo con il tuo volto o la tua impronta." : " Questo telefono non permette la cifratura con il volto: Face ID fa da serratura dell'app.") + " Dopo 5 minuti in sottofondo l'app si richiude." : ""}`
+    : `Apri l'app con <b>${esc(b.name)}</b> invece di scrivere la password ogni volta. La password resta valida.`;
+  $("#bio-go").textContent = b.enabled ? `Disattiva ${b.name}` : `Attiva ${b.name}`;
+  $("#bio-go").onclick = async () => {
+    const r = b.enabled ? await api.bio_disable() : await api.bio_enable();
+    if (r.error) return $("#bio-err").textContent = r.error;
+    toast(b.enabled ? `${b.name} disattivato` : `${b.name} attivo`); bioCard();
+  };
+}
+
+
+/* ==========================================================================
+   Benvenuto: mini guida al primo accesso, novità dopo un aggiornamento, Face ID
+   ========================================================================== */
+const GUIDE = [
+  { t: "Benvenuto!", d: "Questa è l'app del nostro gruppo del Consiglio d'Istituto. In 4 passi ti mostriamo come funziona: ci vuole un minuto.", i: "logo" },
+  { t: "Le stanze", d: "Ogni argomento ha la sua stanza. «Generale» è di tutti; le altre sono solo per chi ci lavora. Scegli in alto (o nel menu) quale stanza guardare.", i: "stanze" },
+  { t: "Attività e calendario", d: "Con il pulsante + crei un'attività, le dai una data e la assegni a qualcuno. La trovi nel calendario; quando l'hai fatta, spunta il quadratino.", i: "calendario" },
+  { t: "Commenti e follow-up", d: "Apri un'attività per commentarla o aggiungere un follow-up. Quello che è assegnato a te lo trovi sempre in «Le mie attività».", i: "home" },
+];
+async function welcome() {
+  const u = S.status.utente || "";
+  if (!(await api.ui_get("guida:" + u))) {
+    const n = await api.news(); const last = n.news && n.news[0];
+    if (last) await api.ui_set("novita:" + u, last.id);     // chi arriva ora non ha bisogno delle novità vecchie
+    return showGuide(offerBio);
+  }
+  if (await showNews()) return;
+  offerBio();
+}
+function showGuide(after) {
+  let i = 0;
+  const done = async () => { await api.ui_set("guida:" + (S.status.utente || ""), 1); closeModal(); if (after) after(); };
+  const paint = () => {
+    const g = GUIDE[i], last = i === GUIDE.length - 1;
+    modal(`<div class="guide">
+      <div class="g-top"><span class="muted">Passo ${i + 1} di ${GUIDE.length}</span><button class="btn link" id="g-skip">Salta</button></div>
+      <div class="g-art g${i}">${g.i === "logo" ? `<img src="logo.png" alt="">` : `<svg viewBox="0 0 24 24" aria-hidden="true">${SEC_ICONS[g.i]}</svg>`}</div>
+      <h2>${g.t}</h2><p>${g.d}</p>
+      <div class="g-dots">${GUIDE.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</div>
+      <div class="mact">${i ? `<button class="btn" id="g-back">Indietro</button>` : ""}<button class="btn primary" id="g-next">${i === 0 ? "Iniziamo" : last ? "Ho capito" : "Avanti"}</button></div></div>`);
+    $("#mform").style.width = "440px";
+    $("#g-skip").onclick = done;
+    if ($("#g-back")) $("#g-back").onclick = () => { i--; paint(); };
+    $("#g-next").onclick = () => { if (last) return done(); i++; paint(); };
+  };
+  paint();
+}
+function newsHtml(n) {
+  const voci = Array.isArray(n.voci) ? n.voci : [];
+  return `<div class="news-list">${voci.map(v => `<div class="news-it"><span class="news-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg></span>
+    <div><b>${esc(v.t)}</b>${v.d ? `<p>${esc(v.d)}</p>` : ""}</div></div>`).join("")}</div>`;
+}
+async function showNews() {
+  const r = await api.news(); const n = r.news && r.news[0];
+  const key = "novita:" + (S.status.utente || "");
+  if (!n || (await api.ui_get(key)) === n.id) return false;
+  modal(`<div class="news"><div class="news-band"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg><span>${esc(n.titolo)}</span></div>
+    <h2>Cosa c'è di nuovo</h2>${newsHtml(n)}
+    <div class="mact"><button class="btn primary" id="n-ok">Ho capito</button></div></div>`);
+  $("#mform").style.width = "460px";
+  $("#n-ok").onclick = async () => { await api.ui_set(key, n.id); closeModal(); offerBio(); };
+  return true;
+}
+async function showPastNews() {
+  const r = await api.news(true);
+  modal(`<h2>Novità degli aggiornamenti</h2>${r.error ? `<p class="err">${esc(r.error)}</p>` : ""}
+    ${(r.news || []).map(n => `<div class="news-past"><h3>${esc(n.titolo)} <small class="muted">${shortDate(n.creata_il)}</small></h3>${newsHtml(n)}</div>`).join("") || `<p class="muted">Ancora nessuna novità pubblicata.</p>`}
+    <div class="mact"><button class="btn primary" id="n-ok">Chiudi</button></div>`);
+  $("#mform").style.width = "520px"; $("#n-ok").onclick = closeModal;
+}
+
+/* ---------- cassetto delle idee ---------- */
+const IDEA_TIPI = { idea: "Nuova funzione", problema: "Qualcosa non va", altro: "Altro" };
+const IDEA_STATI = { nuova: "Inviata", letta: "Letta", in_lavorazione: "In lavorazione", fatta: "Fatta!", scartata: "Non per ora" };
+async function openIdeas() {
+  let tipo = "idea";
+  modal(`<div class="ideas"><div class="ideas-head"><span class="bulb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></span>
+      <div><h2>Cassetto delle idee</h2><small class="muted">Le legge solo l'amministratore</small></div></div>
+    <p class="hint">Hai un'idea per migliorare l'app? Una cosa che manca, che non funziona o che faresti diversamente? Scrivila qui.</p>
+    <div class="chips" id="id-tipi">${Object.entries(IDEA_TIPI).map(([k, l]) => `<button type="button" class="chip${k === tipo ? " on" : ""}" data-t="${k}">${l}</button>`).join("")}</div>
+    <label class="f"><span>La tua idea</span><textarea id="id-txt" rows="5" maxlength="2000"></textarea></label>
+    <p class="err" id="id-err"></p>
+    <div class="mact"><button class="btn" id="id-close">Chiudi</button><button class="btn primary" id="id-send">Invia l'idea</button></div>
+    <h3 style="margin-top:18px">Le tue idee</h3><div id="id-mine"><p class="muted">Caricamento…</p></div></div>`);
+  $("#mform").style.width = "520px";
+  $$("#id-tipi [data-t]").forEach(b => b.onclick = () => { tipo = b.dataset.t; $$("#id-tipi .chip").forEach(x => x.classList.toggle("on", x === b)); });
+  $("#id-close").onclick = closeModal;
+  const loadMine = async () => { const r = await api.ideas(); const el = $("#id-mine"); if (!el) return;
+    el.innerHTML = r.error ? `<p class="err">${esc(r.error)}</p>` : (r.ideas || []).map(x => `<div class="idea-it"><b>${esc(x.testo)}</b>
+      <small><span class="badge ${x.stato === "fatta" ? "ok" : x.stato === "scartata" ? "muted" : "wait"}">${IDEA_STATI[x.stato] || x.stato}</span> ${shortDate(x.creata_il)}</small>
+      ${x.risposta ? `<p class="idea-ans">Risposta: ${esc(x.risposta)}</p>` : ""}</div>`).join("") || `<p class="muted">Non hai ancora inviato idee.</p>`; };
+  $("#id-send").onclick = async () => { const b = $("#id-send"); b.disabled = true;
+    const r = await api.idea_send(tipo, $("#id-txt").value); b.disabled = false;
+    if (r.error) return $("#id-err").textContent = r.error;
+    $("#id-txt").value = ""; $("#id-err").textContent = ""; toast("Grazie! Idea inviata"); loadMine(); };
+  loadMine();
+}
+
+/* ---------- amministratore: idee ricevute e novità da pubblicare ---------- */
+async function viewIdee() {
+  $("#view").innerHTML = `<div class="card"><p class="muted">Caricamento…</p></div>`;
+  const [r, nw] = await Promise.all([api.ideas(), api.news(true)]);
+  if (S.view !== "idee") return;
+  const ideas = r.ideas || [], nuove = ideas.filter(x => x.stato === "nuova").length;
+  $("#view").innerHTML = `
+    <div class="card"><h2>Pubblica le novità di un aggiornamento</h2>
+      <p class="hint">Ogni persona le vede una volta sola, appena apre l'app. Scrivi solo quello che interessa a tutti, con parole semplici.</p>
+      <label class="f"><span>Titolo</span><input type="text" id="nw-t" maxlength="80" placeholder="Aggiornamento di ${MESI[new Date().getMonth()]}"></label>
+      <div id="nw-voci">${[0, 1, 2].map(i => `<div class="row2"><label class="f"><span>Novità ${i + 1}</span><input type="text" class="nw-vt" maxlength="60" placeholder="${["es. Entra con Face ID", "es. Cassetto delle idee", ""][i]}"></label>
+        <label class="f"><span>Spiegazione breve</span><input type="text" class="nw-vd" maxlength="160" placeholder="${["Attivalo da Impostazioni, niente più password", "Manda le tue proposte per migliorare l'app", ""][i]}"></label></div>`).join("")}</div>
+      <button class="btn" id="nw-prev">Anteprima</button> <button class="btn primary" id="nw-pub">Pubblica</button> <span class="err" id="nw-err"></span>
+      ${(nw.news || []).length ? `<details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Novità già pubblicate (${nw.news.length})</summary>
+        ${nw.news.map(n => `<div class="news-past"><h3>${esc(n.titolo)} <small class="muted">${shortDate(n.creata_il)}</small> <button class="btn link" data-ndel="${n.id}">Elimina</button></h3>${newsHtml(n)}</div>`).join("")}</details>` : ""}</div>
+    <div class="card" style="margin-top:16px"><h2>Idee ricevute${nuove ? ` <span class="badge wait">${nuove} nuove</span>` : ""}</h2>
+      ${r.error ? `<p class="err">${esc(r.error)}</p>` : ""}
+      ${ideas.map(x => { const m = memberById(x.autore) || {}; return `<div class="idea-adm" data-id="${x.id}">
+        <div class="u"><span class="av" style="background:${m.colore || "#5C6470"}">${esc(initials(m.nome || "?"))}</span><div><b>${esc(m.nome || "Ex membro")}</b><small>${IDEA_TIPI[x.tipo] || ""} · ${timeAgo(x.creata_il)}</small></div></div>
+        <p>${esc(x.testo)}</p>
+        <div class="row2" style="align-items:end"><label class="f"><span>Stato</span><select class="ia-st">${Object.entries(IDEA_STATI).map(([k, l]) => `<option value="${k}"${k === x.stato ? " selected" : ""}>${k === "nuova" ? "Nuova" : l}</option>`).join("")}</select></label>
+          <label class="f"><span>Risposta (la vede chi l'ha scritta)</span><input type="text" class="ia-ans" maxlength="1000" value="${esc(x.risposta || "")}"></label></div>
+        <button class="btn ia-save">Salva</button></div>`; }).join("") || `<p class="muted">Ancora nessuna idea ricevuta.</p>`}</div>`;
+  const collect = () => ({ titolo: $("#nw-t").value.trim() || $("#nw-t").placeholder,
+    voci: $$("#nw-voci .row2").map(r => ({ t: $(".nw-vt", r).value.trim(), d: $(".nw-vd", r).value.trim() })).filter(v => v.t) });
+  $("#nw-prev").onclick = () => { const c = collect(); if (!c.voci.length) return $("#nw-err").textContent = "Scrivi almeno una novità";
+    modal(`<div class="news"><div class="news-band"><span>${esc(c.titolo)}</span></div><h2>Cosa c'è di nuovo</h2>${newsHtml(c)}<div class="mact"><button class="btn primary" id="n-ok">Chiudi anteprima</button></div></div>`);
+    $("#mform").style.width = "460px"; $("#n-ok").onclick = closeModal; };
+  $("#nw-pub").onclick = async () => { const c = collect(); if (!c.voci.length) return $("#nw-err").textContent = "Scrivi almeno una novità";
+    if (!confirm("Pubblicare queste novità? Le vedranno tutti al prossimo accesso.")) return;
+    const res = await api.admin_news_publish(c.titolo, c.voci); if (res.error) return $("#nw-err").textContent = res.error;
+    toast("Novità pubblicate"); viewIdee(); };
+  $$("[data-ndel]").forEach(b => b.onclick = async () => { if (!confirm("Eliminare queste novità?")) return; const res = await api.admin_news_delete(b.dataset.ndel); toast(res.error || "Eliminate"); viewIdee(); });
+  $$(".idea-adm").forEach(el => $(".ia-save", el).onclick = async () => {
+    const res = await api.admin_idea_state(el.dataset.id, $(".ia-st", el).value, $(".ia-ans", el).value); toast(res.error || "Salvato"); });
+}
+
+/* ---------- statistiche di uso (solo amministratore) ---------- */
+const DEV = { mac: "Mac", iphone: "iPhone", android: "Android", computer: "PC", tablet: "Tablet", altro: "Altro" };
+async function viewStatistiche() {
+  $("#view").innerHTML = `<div class="card"><p class="muted">Caricamento delle statistiche…</p></div>`;
+  const r = await api.admin_stats();
+  if (S.view !== "statistiche") return;
+  if (r.error) { $("#view").innerHTML = `<div class="card"><p class="err">${esc(r.error)}</p></div>`; return; }
+  const ps = r.persone || [], ws = r.settimane || [], tot = ps.length;
+  const att7 = ps.filter(p => p.accessi_7 > 0).length, att30 = ps.filter(p => p.accessi_30 > 0).length;
+  const regolari = ps.filter(p => p.giorni_attivi_30 >= 4).length;
+  const mai = ps.filter(p => !p.ultimo_accesso).length;
+  const comm30 = ps.reduce((a, p) => a + p.commenti_30, 0), fatte30 = ps.reduce((a, p) => a + p.fatte_30, 0);
+  const days = r.dal ? Math.max(1, Math.round((Date.now() - new Date(r.dal)) / 864e5)) : 0;
+  // giudizio semplice: quanti usano davvero l'app ogni settimana
+  const q = tot ? att7 / tot : 0;
+  const v = days < 14 ? ["wait", "Ancora presto per giudicare", `Le statistiche partono da ${days ? days + " giorni" : "oggi"}: dai al gruppo almeno 3–4 settimane.`]
+    : q >= .6 ? ["ok", "L'app è usata", `Questa settimana l'hanno aperta ${att7} persone su ${tot}: vale la pena continuare.`]
+    : q >= .3 ? ["wait", "Uso a metà", `Questa settimana l'hanno aperta ${att7} persone su ${tot}. Chiedi a chi non la usa cosa manca, o se preferisce WhatsApp.`]
+    : ["bad", "L'app è poco usata", `Questa settimana l'hanno aperta solo ${att7} persone su ${tot}: se continua così, forse non vale la pena tenerla.`];
+  const maxW = Math.max(1, ...ws.map(w => w.persone));
+  const wk = iso => { const d = new Date(iso); return `${d.getDate()} ${MESI_BREVI[d.getMonth()]}`; };
+  $("#view").innerHTML = `
+    <div class="admin-band"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/></svg>
+      <span>Visibili solo a te. Si annota solo chi apre l'app, quando e da che dispositivo: niente posizioni, niente contenuti privati.</span></div>
+    <div class="card verdict ${v[0]}"><h2>${v[1]}</h2><p class="hint">${v[2]}</p></div>
+    <div class="kpis">
+      <div class="card kpi"><span>Attivi questa settimana</span><b>${att7}<small>/${tot}</small></b></div>
+      <div class="card kpi"><span>Attivi in 30 giorni</span><b>${att30}<small>/${tot}</small></b></div>
+      <div class="card kpi"><span>Usano l'app spesso</span><b>${regolari}</b><small>4+ giorni al mese</small></div>
+      <div class="card kpi"><span>Commenti · attività fatte</span><b>${comm30} · ${fatte30}</b><small>ultimi 30 giorni</small></div>
+    </div>
+    <div class="card"><h2>Persone attive per settimana</h2>
+      <div class="wbars">${ws.map(w => `<div class="wb" title="${w.accessi} aperture, ${w.commenti} commenti"><i style="height:${Math.round(w.persone / maxW * 100)}%"></i><b>${w.persone}</b><span>${wk(w.settimana)}</span></div>`).join("")}</div></div>
+    <div class="card" style="margin-top:16px"><h2>Per persona</h2>${mai ? `<p class="hint">${mai} ${mai === 1 ? "persona non ha" : "persone non hanno"} ancora mai aperto l'app.</p>` : ""}
+      <div style="overflow-x:auto"><table class="users">
+      <thead><tr><th>Utente</th><th>Ultimo accesso</th><th>Giorni attivi (30 gg)</th><th>Aperture 7 / 30 gg</th><th>Commenti</th><th>Fatte · aperte</th><th>Dispositivi</th></tr></thead>
+      <tbody>${ps.map(p => { const m = memberById(p.id) || {}; const lvl = p.giorni_attivi_30 >= 4 ? "ok" : p.accessi_30 ? "wait" : "muted";
+        return `<tr class="${p.accessi_30 ? "" : "closed"}">
+        <td><div class="u"><span class="av lg" style="background:${m.colore || "#5C6470"}">${esc(initials(p.nome))}</span><div><b>${esc(p.nome)}</b><small>${esc(p.utente)}</small></div></div></td>
+        <td class="muted">${p.ultimo_accesso ? timeAgo(p.ultimo_accesso) : "mai"}</td>
+        <td><span class="badge ${lvl}">${p.giorni_attivi_30}</span><span class="dbar"><i style="width:${Math.min(100, p.giorni_attivi_30 / 20 * 100)}%"></i></span></td>
+        <td class="muted">${p.accessi_7} / ${p.accessi_30}</td><td class="muted">${p.commenti_30}</td>
+        <td class="muted">${p.fatte_30} · ${p.aperte}</td>
+        <td class="muted">${(p.dispositivi || []).map(d => DEV[d] || d).join(", ") || "—"}</td></tr>`; }).join("")}</tbody></table></div>
+      <p class="hint" style="margin-top:10px">«Giorni attivi» conta in quanti giorni diversi la persona ha aperto l'app nell'ultimo mese: è il dato più utile per capire se l'app entra nelle abitudini.</p></div>`;
 }
 
 /* ---------- aggiornamento del programma: barra di avanzamento e conto alla rovescia al riavvio ---------- */
@@ -878,16 +1143,17 @@ document.addEventListener("keydown", e => {
 /* ==========================================================================
    Avvio
    ========================================================================== */
-let polling = false;
+let polling = false, welcomed = false;
 async function enterApp() {
   renderShell(); await refresh();
+  if (!welcomed) { welcomed = true; setTimeout(welcome, 400); }
   if (polling) return; polling = true;
   // aggiorna periodicamente lo stato e i dati arrivati dagli altri dispositivi
   let lastSync = S.status.last_sync;
   setInterval(async () => {
     if (!S.data || $("#overlay")) return;
     const st = await api.status();
-    if (!st.logged_in) return refresh();
+    if (!st.logged_in || st.bio_locked) return refresh();
     S.status = st; renderStatus();
     if (st.last_sync !== lastSync) {
       lastSync = st.last_sync;
@@ -903,6 +1169,7 @@ async function start() {
   S.status = await api.status();
   applyTheme();
   if (!S.status.configured) return renderSetup();
+  if (S.status.bio_locked) return renderLock();
   if (!S.status.logged_in) return renderLogin(S.status.closed ? "Il tuo profilo è stato chiuso dall'amministratore." : "", S.status.utente);
   await enterApp();
 }
