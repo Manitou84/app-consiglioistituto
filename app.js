@@ -1,0 +1,911 @@
+/* ==========================================================================
+   Consiglio d'Istituto — interfaccia del programma per Mac
+   Stessa grafica di Finanze di Famiglia (temi Casa/Classico, colori Notte/Salvia/Vivace,
+   menu a dock in basso). Parla con Python (api.py) tramite pywebview.
+   ========================================================================== */
+"use strict";
+
+const APP_TITLE = "Consiglio d’Istituto";
+const MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+const MESI_BREVI = MESI.map(m => m.slice(0, 3));
+const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+const GG = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+const TIPO_LABEL = { attivita: "Attività", riunione: "Riunione", scadenza: "Scadenza" };
+const STATO_LABEL = { da_fare: "Da fare", in_corso: "In corso", fatto: "Fatto" };
+const STATO_BADGE = { da_fare: "muted", in_corso: "wait", fatto: "ok" };
+const ROOM_COLORS = ["#2457C5", "#C2570C", "#1E7A46", "#7A4FB8", "#B4235A", "#0E7C86", "#8A6D0B", "#5C6470"];
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+const SEC_ICONS = {
+  home: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  calendario: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  attivita: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>',
+  riepilogo: '<path d="M4 20V11M10 20V5M16 20v-6M22 20H2"/>',
+  stanze: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
+  impostazioni: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+};
+const SECTIONS = [
+  { id: "home", label: "Le mie attività", short: "Mie", icon: "home", tabs: [["home", "Le mie attività"]] },
+  { id: "calendario", label: "Calendario", short: "Calendario", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Agenda"]] },
+  { id: "attivita", label: "Attività", short: "Attività", icon: "attivita", tabs: [["attivita", "Attività"]] },
+  { id: "riepilogo", label: "Riepilogo", short: "Riepilogo", icon: "riepilogo", tabs: [["riepilogo", "Riepilogo"]] },
+  { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
+  { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["utenti", "Utenti"]] },
+];
+const sectionOf = v => SECTIONS.find(g => g.tabs.some(t => t[0] === v)) || SECTIONS[0];
+const ROOM_VIEWS = ["calendario", "agenda", "attivita", "riepilogo"];   // qui conta la stanza scelta in alto
+const MONTH_VIEWS = ["calendario"];
+
+/* ---------- utilità ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => isoOf(new Date());
+const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoOf(d); };
+const thisMonth = () => today().slice(0, 7);
+const shiftMonth = (m, delta) => { const [y, mm] = m.split("-").map(Number); const i = y * 12 + mm - 1 + delta; return `${Math.floor(i / 12)}-${pad(i % 12 + 1)}`; };
+const monthName = m => { const [y, mm] = m.split("-").map(Number); return `${MESI[mm - 1]} ${y}`; };
+const shortDate = iso => { if (!iso) return ""; const d = new Date(iso.slice(0, 10) + "T12:00:00"); return `${GIORNI[d.getDay()].slice(0, 3)} ${d.getDate()} ${MESI_BREVI[d.getMonth()]}`; };
+const longDate = iso => { const d = new Date(iso + "T12:00:00"); return `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`; };
+const relDay = iso => { if (!iso) return ""; const t = today(); if (iso === t) return "oggi"; if (iso === addDays(t, 1)) return "domani"; if (iso === addDays(t, -1)) return "ieri"; return shortDate(iso); };
+const timeAgo = ts => { const d = new Date(ts), day = isoOf(d), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return day === today() ? `oggi ${hm}` : day === addDays(today(), -1) ? `ieri ${hm}` : `${d.getDate()} ${MESI_BREVI[d.getMonth()]}`; };
+let toastTimer;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 2600); }
+
+/* ---------- collegamento a Python ---------- */
+let api;
+function bridge() {
+  if (window.WEBAPI) return window.WEBAPI;            // web app (telefono, tablet, PC): dati.js
+  if (window.pywebview && window.pywebview.api) return window.pywebview.api;
+  // anteprima nel browser (preview.py): stesse funzioni via HTTP
+  return new Proxy({}, { get: (_, name) => (...args) => fetch("/api/" + name, { method: "POST", body: JSON.stringify(args) }).then(r => r.json()) });
+}
+
+/* ---------- stato ---------- */
+const S = { view: "home", month: thisMonth(), room: "", data: null, status: null, actFilter: "aperte" };
+try { S.room = localStorage.getItem("cdi-stanza") || ""; } catch (e) { }
+function applyTheme() { document.body.className = "scuola"; }
+const isAdmin = () => S.status && S.status.is_admin;
+const me = () => S.data && S.data.me;
+const members = () => (S.data && S.data.members) || [];
+const activeMembers = () => members().filter(m => m.stato === "attivo");
+const memberById = id => members().find(m => m.id === id);
+const memberName = id => { const m = memberById(id); return m ? m.nome : "—"; };
+const rooms = () => (S.data && S.data.rooms) || [];
+const roomById = id => rooms().find(r => r.id === id);
+const openRooms = () => rooms().filter(r => !r.archiviata);
+const initials = n => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+function av(id, big) { const m = memberById(id); if (!m) return ""; return `<span class="av${big ? " lg" : ""}" style="background:${m.colore || "#5C6470"}" title="${esc(m.nome)}">${esc(initials(m.nome))}</span>`; }
+function rtag(id) { const r = roomById(id); if (!r) return ""; return `<span class="rtag" style="background:${r.colore}22"><i class="rdot" style="background:${r.colore}"></i>${esc(r.nome)}</span>`; }
+const roomActs = () => (S.data ? S.data.activities : []).filter(a => !S.room || a.stanza_id === S.room);
+const fupsOf = id => (S.data ? S.data.followups : []).filter(f => f.attivita_id === id);
+const isLate = a => a.tipo !== "riunione" && a.stato !== "fatto" && a.giorno && a.giorno < today();
+
+/* ==========================================================================
+   Accesso: collegamento a Supabase, accesso, primo accesso, codici
+   ========================================================================== */
+function loginBox(inner) {
+  applyTheme();
+  $("#app").innerHTML = `<div class="login"><form class="card" id="login-form"><img class="logo" src="logo.png" alt="">${inner}</form></div>`;
+}
+
+function renderSetup(msg) {
+  loginBox(`<h1>${APP_TITLE}</h1>
+    <p class="muted">Primo avvio: collega il programma al database Supabase del gruppo. Indirizzo e chiave li trovi in Supabase › Project Settings › Data API e API Keys.</p>
+    <label class="f"><span>Indirizzo del progetto</span><input type="url" id="c-url" placeholder="https://xxxx.supabase.co" required></label>
+    <label class="f"><span>Chiave «publishable» (sb_publishable_…)</span><input type="text" id="c-key" required spellcheck="false"></label>
+    <p class="err" id="l-err">${esc(msg || "")}</p>
+    <button class="btn primary" style="width:100%;margin-top:8px" id="l-btn">Collega</button>
+    <p class="hint" style="margin-top:12px">Questa chiave è pubblica per definizione: da sola non apre nessun dato, servono email e password di un membro del gruppo.</p>`);
+  $("#c-url").focus();
+  $("#login-form").onsubmit = async e => { e.preventDefault();
+    const b = $("#l-btn"); b.disabled = true; b.textContent = "Collegamento…";
+    const r = await api.configure($("#c-url").value, $("#c-key").value);
+    if (r.error) { b.disabled = false; b.textContent = "Collega"; $("#l-err").textContent = r.error; return; }
+    S.status = await api.status(); renderLogin("", "", "Collegato a Supabase. Ora accedi.");
+  };
+}
+
+function renderLogin(msg, email, info) {
+  loginBox(`<h1>${APP_TITLE}</h1>
+    <p class="muted">${esc(info || "Area riservata al gruppo di lavoro. Accesso solo su invito.")}</p>
+    <label class="f"><span>Nome utente</span><input type="text" id="l-email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="nome.cognome" required value="${esc(email || "")}"></label>
+    <label class="f"><span>Password</span><input type="password" id="l-pass" autocomplete="current-password" required></label>
+    <p class="err" id="l-err">${esc(msg || "")}</p>
+    <button class="btn primary" style="width:100%;margin-top:8px" id="l-btn">Accedi</button>
+    <div class="lk"><button type="button" class="btn link" id="l-first">Primo accesso? Scegli la tua password</button>
+      <button type="button" class="btn link" id="l-forgot">Password dimenticata?</button></div>
+    <p class="hint" style="margin-top:14px">La tua password è personale: viene salvata cifrata e nessuno, nemmeno l'amministratore, può vederla.</p>`);
+  (email ? $("#l-pass") : $("#l-email")).focus();
+  $("#l-forgot").onclick = () => renderForgot($("#l-email").value);
+  $("#l-first").onclick = () => renderFirst($("#l-email").value);
+  $("#login-form").onsubmit = async e => { e.preventDefault();
+    const b = $("#l-btn"); b.disabled = true; b.textContent = "Accesso e primo scaricamento dati…";
+    const r = await api.login($("#l-email").value, $("#l-pass").value);
+    if (r.error) { b.disabled = false; b.textContent = "Accedi"; $("#l-err").textContent = r.error; return; }
+    S.status = r; enterApp();
+  };
+}
+
+function renderFirst(email, msg) {
+  loginBox(`<h1>Primo accesso</h1>
+    <p class="muted">Sei stato invitato? Scrivi il nome utente e il codice di attivazione che ti ha mandato l'amministratore, poi scegli la tua password personale.</p>
+    <label class="f"><span>Nome utente</span><input type="text" id="l-email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="nome.cognome" required value="${esc(email || "")}"></label>
+    <label class="f"><span>Codice di attivazione</span><input type="text" id="l-code" class="codebox" placeholder="K7P2-M9QX" maxlength="12" autocomplete="off" spellcheck="false" required></label>
+    <label class="f"><span>La tua password (almeno 10 caratteri)</span><input type="password" id="l-pass" autocomplete="new-password" required></label>
+    <label class="f"><span>Ripeti la password</span><input type="password" id="l-pass2" autocomplete="new-password" required></label>
+    <p class="err" id="l-err">${esc(msg || "")}</p>
+    <button class="btn primary" style="width:100%;margin-top:8px" id="l-btn">Crea la password</button>
+    <div class="lk"><button type="button" class="btn link" id="l-back">Ho già un account: accedi</button></div>
+    <p class="hint" style="margin-top:14px">La password la conosci solo tu: l'amministratore non può vederla né recuperarla.</p>`);
+  $("#l-back").onclick = () => renderLogin("", $("#l-email").value);
+  $("#login-form").onsubmit = async e => { e.preventDefault();
+    const fail = m => { b.disabled = false; b.textContent = "Crea la password"; $("#l-err").textContent = m; };
+    const b = $("#l-btn");
+    if ($("#l-pass").value !== $("#l-pass2").value) return fail("Le due password non coincidono");
+    b.disabled = true; b.textContent = "Creazione dell'account…";
+    const r = await api.signup($("#l-email").value, $("#l-pass").value, $("#l-code").value);
+    if (r.error) return fail(r.error);
+    if (r.confirm_email) return renderLogin("", $("#l-email").value, "Account creato, ma Supabase chiede ancora la conferma via email: l'amministratore deve spegnere «Confirm email» in Supabase (Authentication › Sign In / Providers › Email), poi accedi qui.");
+    S.status = r; enterApp();
+  };
+}
+
+function renderForgot(email, msg) {
+  loginBox(`<h1>Nuova password</h1>
+    <p class="muted">Chiedi all'amministratore un codice per una nuova password (te lo manda su WhatsApp), poi scrivilo qui e scegli la nuova password. La vecchia nessuno può vederla, nemmeno l'amministratore.</p>
+    <label class="f"><span>Nome utente</span><input type="text" id="l-email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="nome.cognome" required value="${esc(email || "")}"></label>
+    <label class="f"><span>Codice</span><input type="text" id="l-code" class="codebox" placeholder="K7P2-M9QX" maxlength="12" autocomplete="off" spellcheck="false" required></label>
+    <label class="f"><span>Nuova password (almeno 10 caratteri)</span><input type="password" id="l-pass" autocomplete="new-password" required></label>
+    <label class="f"><span>Ripeti la nuova password</span><input type="password" id="l-pass2" autocomplete="new-password" required></label>
+    <p class="err" id="l-err">${esc(msg || "")}</p>
+    <button class="btn primary" style="width:100%;margin-top:8px" id="l-btn">Salva ed entra</button>
+    <div class="lk"><button type="button" class="btn link" id="l-back">Torna all'accesso</button></div>`);
+  (email ? $("#l-code") : $("#l-email")).focus();
+  $("#l-back").onclick = () => renderLogin("", $("#l-email").value);
+  $("#login-form").onsubmit = async e => { e.preventDefault();
+    const b = $("#l-btn"); b.disabled = true;
+    const fail = m => { b.disabled = false; b.textContent = "Salva ed entra"; $("#l-err").textContent = m; };
+    if ($("#l-pass").value !== $("#l-pass2").value) return fail("Le due password non coincidono");
+    b.textContent = "Salvataggio…";
+    const r = await api.reset_with_admin_code($("#l-email").value, $("#l-code").value, $("#l-pass").value);
+    if (r.error) return fail(r.error);
+    S.status = r; toast("Password cambiata"); enterApp();
+  };
+}
+
+/* ==========================================================================
+   Struttura (identica a Finanze: dock in basso, menu laterale o classico)
+   ========================================================================== */
+function navBtn(g) {
+  return `<button class="nav" data-sec="${g.id}" title="${g.label}"><svg viewBox="0 0 24 24" aria-hidden="true">${SEC_ICONS[g.icon]}</svg><span class="lf">${g.label}</span><span class="ls">${g.short || g.label}</span><i class="nbadge" data-sbadge="${g.id}"></i></button>`;
+}
+
+// Struttura unica: contenuto a sinistra, menu sempre aperto sulla destra (con le stanze come filtro)
+function renderShell() {
+  applyTheme();
+  $("#app").innerHTML = `
+    <div class="shell scuola">
+      <main class="main">
+        <header class="top">
+          <img class="tlogo" src="logo.png" alt="${APP_TITLE}">
+          <div class="ctitle"><div class="hello"><span id="today-l"></span> · <b id="hh"></b></div>
+            <div class="title-row"><h1 id="title"></h1><span class="roomchip" id="roomchip" hidden></span><button class="helpbtn" id="helpbtn" title="Come si usa questa sezione"><b>i</b> Aiuto</button></div>
+            <select class="room-m" id="room-m" aria-label="Stanza"></select>
+            <nav class="subtabs" id="subtabs"></nav></div>
+          <div class="ctools"><div class="monthnav" id="monthnav">
+            <button class="iconbtn" id="m-prev" title="Mese precedente" aria-label="Mese precedente">‹</button>
+            <b id="m-label"></b>
+            <button class="iconbtn" id="m-next" title="Mese successivo" aria-label="Mese successivo">›</button></div></div>
+        </header>
+        <section class="content" id="view"></section>
+      </main>
+      <aside class="rside" aria-label="Menu">
+        <div class="rbrand"><b>${APP_TITLE}<small>Gruppo di lavoro</small></b></div>
+        <nav id="nav">${SECTIONS.filter(g => g.id !== "impostazioni").map(navBtn).join("")}</nav>
+        <div class="rlabel">Stanze</div>
+        <div id="rrooms"></div>
+        <div class="grow"></div>
+        ${navBtn(SECTIONS.find(g => g.id === "impostazioni"))}
+        <div class="rfoot"><button class="pill" id="pill" title="Sincronizza ora"><i></i><span></span></button>
+          <div class="me"><div class="avatar" id="who"></div><div><b id="me-n"></b><small id="me-e"></small></div></div></div>
+      </aside>
+      <button class="fab" id="fab" hidden><b>+</b> Nuova attività</button>
+    </div>`;
+  bindShell();
+}
+function setRoom(id) {
+  S.room = id || ""; try { localStorage.setItem("cdi-stanza", S.room); } catch (e) { }
+  if (S.room && !ROOM_VIEWS.includes(S.view)) goView("riepilogo"); else renderView();
+}
+function renderRooms() {
+  const box = $("#rrooms"); if (!box) return;
+  box.innerHTML = `<button class="rroom${S.room ? "" : " on"}" data-room=""><i class="rdot" style="background:#fff"></i><span>Tutte le stanze</span></button>` +
+    openRooms().map(r => `<button class="rroom${r.id === S.room ? " on" : ""}" data-room="${r.id}" title="${esc(r.nome)}"><i class="rdot" style="background:${r.colore}"></i><span>${esc(r.nome)}</span></button>`).join("");
+  $$("[data-room]", box).forEach(b => b.onclick = () => setRoom(b.dataset.room));
+}
+
+function greeting() {
+  const h = new Date().getHours(), n = ((S.status && S.status.nome) || "").split(" ")[0];
+  return (h < 13 ? "Buongiorno" : h < 18 ? "Buon pomeriggio" : "Buonasera") + (n ? ", " + n : "");
+}
+function goView(v) { S.view = v; S.lastTab = S.lastTab || {}; S.lastTab[sectionOf(v).id] = v; pageEnter(); renderView(); const m = $("#cmain"); if (m) m.scrollTop = 0; }
+
+function bindShell() {
+  $$(".nav[data-sec]").forEach(b => b.onclick = () => { const g = SECTIONS.find(x => x.id === b.dataset.sec); goView((S.lastTab || {})[g.id] || g.tabs[0][0]); });
+  $("#m-prev").onclick = () => { S.month = shiftMonth(S.month, -1); renderView(); };
+  $("#m-next").onclick = () => { S.month = shiftMonth(S.month, 1); renderView(); };
+  $("#m-label").ondblclick = () => { S.month = thisMonth(); renderView(); };
+  $("#pill").onclick = syncNow;
+  $("#helpbtn").onclick = openHelp;
+  $("#fab").onclick = () => openActivityForm(null, {});
+  $("#room-m").onchange = e => setRoom(e.target.value);
+}
+
+/* ---------- aiuto di ogni sezione ---------- */
+const HELP = {
+  home: { t: "Le mie attività", h: `<p>Tutto quello che tocca a te, da tutte le stanze di cui fai parte.</p>
+    <ol><li><b>Scadute, questa settimana, prossime</b>: le attività e i follow-up assegnati a te, in ordine di data. Il colore indica la stanza.</li>
+      <li>Spunta il quadratino per segnare un follow-up come fatto; tocca la riga per aprire l'attività con i commenti.</li>
+      <li><b>Prossime riunioni</b>: gli incontri in calendario nelle tue stanze.</li></ol>` },
+  calendario: { t: "Calendario", h: `<p>Il mese della stanza scelta nel menu a destra (o di tutte le tue stanze).</p>
+    <ol><li>Tocca un giorno vuoto per aggiungere un'attività, una riunione o una scadenza in quella data.</li>
+      <li>Tocca una voce per aprirla. Le voci barrate sono fatte.</li>
+      <li>Con le frecce cambi mese; doppio clic sul nome del mese torna a oggi. «Agenda» mostra le prossime settimane in elenco.</li></ol>` },
+  agenda: { t: "Agenda", h: `<p>Le prossime 8 settimane in elenco, giorno per giorno, per la stanza scelta nel menu a destra.</p>` },
+  attivita: { t: "Attività", h: `<p>Tutte le attività della stanza scelta: chi se ne occupa, entro quando, quanti follow-up sono fatti, quanti commenti.</p>
+    <ol><li><b>+ Nuova attività</b>: titolo, stanza, tipo (attività, riunione, scadenza), giorno e responsabile.</li>
+      <li>Nella finestra dell'attività cambi lo stato, aggiungi follow-up (piccoli passi, ognuno con chi e quando) e scrivi commenti.</li>
+      <li>L'attività la può eliminare solo chi l'ha creata o l'amministratore.</li></ol>` },
+  riepilogo: { t: "Riepilogo", h: `<p>A che punto siamo nella stanza scelta nel menu a destra: cosa è fatto, in corso, da fare e in ritardo, l'avanzamento di ciascuno e le prossime scadenze.</p>
+    <p class="hint">Conta solo quello che puoi vedere: le stanze di cui non fai parte non entrano nei numeri.</p>` },
+  stanze: { t: "Stanze", h: `<p>Ogni tema ha il suo spazio. Nella <b>Generale</b> c'è tutto il gruppo; le altre stanze le vedono solo i loro membri.</p>
+    <ol><li>Le stanze le crea l'amministratore, che sceglie chi ne fa parte e può archiviarle quando il tema è chiuso (lo storico resta).</li>
+      <li>Chi viene tolto da una stanza smette subito di vederla, anche su questo Mac.</li></ol>` },
+  impostazioni: { t: "Profilo e programma", h: `<p>La tua password, l'aspetto del programma, la sincronizzazione e gli aggiornamenti.</p>
+    <ol><li><b>Aggiorna programma…</b>: scegli lo zip nuovo (consiglio-istituto-mac.zip), il programma si aggiorna, mostra la barra di avanzamento e si riapre da solo.</li>
+      <li><b>Aiuto</b> in fondo: come collegare Supabase la prima volta.</li></ol>` },
+  utenti: { t: "Utenti", h: `<p>Solo per l'amministratore. Le password non si vedono mai: si può solo creare un codice da mandare alla persona.</p>
+    <ol><li><b>Crea utente</b>: nome e cognome. Il programma crea il nome utente (nome.cognome) e il codice di attivazione, con un messaggio pronto: copialo o premi «Invia su WhatsApp». La persona fa il «Primo accesso» con nome utente, codice e la sua password.</li>
+      <li><b>Codice nuova password</b>: per chi ha dimenticato la password. Le mandi il messaggio, lei tocca «Password dimenticata?» e ne sceglie una nuova. Tu non la vedi mai.</li>
+      <li>I codici valgono 7 giorni e si usano una volta sola. Si vedono solo quando li crei: se si perdono, se ne crea uno nuovo.</li>
+      <li><b>Chiudi profilo</b>: perde subito l'accesso; le sue cose aperte passano a chi scegli; commenti e storico restano. Si può riaprire.</li></ol>` },
+};
+function openHelp() {
+  const h = HELP[S.view]; if (!h) return;
+  modal(`<h2>${h.t}</h2><div class="help-modal">${h.h}</div><div class="actions"><div class="grow"></div><button type="button" class="btn primary" id="hp-ok">Ho capito</button></div>`);
+  $("#mform").style.width = "580px"; $("#hp-ok").onclick = closeModal;
+}
+
+/* ---------- dati e stato ---------- */
+async function refresh() {
+  S.data = await api.load();
+  S.status = S.data.status;
+  if (!S.status.logged_in) { S.data = null; return renderLogin(S.status.closed ? "Il tuo profilo è stato chiuso dall'amministratore." : ""); }
+  if (S.room && !roomById(S.room)) S.room = "";
+  renderView();
+}
+function renderStatus() {
+  const st = S.status; if (!st || !$("#pill")) return;
+  $("#hh").textContent = isAdmin() ? "Amministratore" : "Gruppo di lavoro";
+  $("#who").textContent = initials(st.nome || st.email); $("#me-n").textContent = st.nome || ""; $("#me-e").textContent = st.utente || "";
+  const pill = $("#pill"); pill.className = "pill"; let text;
+  if (st.syncing) { pill.classList.add("busy"); text = "Sincronizzazione…"; }
+  else if (st.error === "offline") { pill.classList.add("wait"); text = "Offline" + (st.pending ? ` · ${st.pending} da inviare` : ""); }
+  else if (st.error) { pill.classList.add("bad"); text = "Errore di sincronizzazione"; pill.title = st.error; }
+  else if (st.pending) { pill.classList.add("wait"); text = `${st.pending} da inviare`; }
+  else if (st.last_sync) { const d = new Date(st.last_sync); text = `Sincronizzato alle ${pad(d.getHours())}:${pad(d.getMinutes())}`; pill.title = "Sincronizza ora"; }
+  else text = "Mai sincronizzato";
+  $("span", pill).textContent = text;
+}
+async function syncNow() {
+  S.status = { ...S.status, syncing: true }; renderStatus();
+  S.status = await api.sync_now();
+  if (!S.status.logged_in) return refresh();
+  if (S.status.error && S.status.error !== "offline") toast(S.status.error);
+  else if (S.status.error === "offline") toast("Nessuna connessione: le modifiche restano in attesa");
+  else toast("Dati aggiornati");
+  await refresh();
+}
+
+function myOpenCount() {
+  if (!S.data) return 0; const t7 = addDays(today(), 7);
+  const a = S.data.activities.filter(x => x.assegnata_a === me() && x.stato !== "fatto" && x.tipo === "attivita" && x.giorno && x.giorno <= t7).length;
+  const f = S.data.followups.filter(x => x.assegnato_a === me() && !x.fatto && x.scadenza && x.scadenza <= t7).length;
+  return a + f;
+}
+
+function renderView() {
+  if (!S.data) return;
+  if (S.view === "utenti" && !isAdmin()) S.view = "impostazioni";
+  const sec = sectionOf(S.view);
+  S.lastTab = S.lastTab || {}; S.lastTab[sec.id] = S.view;
+  $$(".nav[data-sec]").forEach(b => b.classList.toggle("on", b.dataset.sec === sec.id));
+  $("#title").textContent = sec.id === "home" ? greeting() : sec.label;
+  if ($("#today-l")) { const t = new Date(); $("#today-l").textContent = `${GIORNI[t.getDay()].replace(/^./, c => c.toUpperCase())} ${t.getDate()} ${MESI[t.getMonth()]}`; }
+  $("#monthnav").style.display = MONTH_VIEWS.includes(S.view) ? "" : "none";
+  const rc = $("#roomchip"), cur = roomById(S.room);
+  rc.hidden = !(cur && ROOM_VIEWS.includes(S.view));
+  if (cur) { rc.innerHTML = `<i class="rdot" style="background:${cur.colore}"></i>${esc(cur.nome)}<button type="button" title="Tutte le stanze" aria-label="Togli il filtro">×</button>`; $("button", rc).onclick = () => setRoom(""); }
+  renderRooms();
+  const rm = $("#room-m");
+  rm.hidden = !ROOM_VIEWS.includes(S.view);
+  rm.innerHTML = `<option value="">Tutte le stanze</option>` + openRooms().map(r => `<option value="${r.id}"${r.id === S.room ? " selected" : ""}>${esc(r.nome)}</option>`).join("");
+  const tabs = sec.tabs.filter(([k]) => k !== "utenti" || isAdmin());
+  $("#subtabs").innerHTML = tabs.length > 1 ? tabs.map(([k, label]) => `<button data-tab="${k}" class="${k === S.view ? "on" : ""}">${label}</button>`).join("") : "";
+  $$("#subtabs [data-tab]").forEach(b => b.onclick = () => goView(b.dataset.tab));
+  const n = myOpenCount();
+  $$("[data-sbadge]").forEach(b => { const v = b.dataset.sbadge === "home" ? n : 0; b.textContent = v || ""; b.hidden = !v; });
+  $("#m-label").textContent = monthName(S.month);
+  $("#helpbtn").hidden = !HELP[S.view];
+  if ($("#fab")) $("#fab").hidden = !(openRooms().length && ["home", "calendario", "agenda", "attivita"].includes(S.view));
+  renderStatus();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti })[S.view]();
+}
+
+/* ==========================================================================
+   Le mie attività
+   ========================================================================== */
+function myItems() {
+  const d = S.data, mine = [];
+  d.activities.filter(a => a.assegnata_a === me() && a.stato !== "fatto" && a.tipo !== "riunione")
+    .forEach(a => mine.push({ kind: "a", id: a.id, act: a, title: a.titolo, day: a.giorno, room: a.stanza_id, sub: a.stato === "in_corso" ? "In corso" : TIPO_LABEL[a.tipo] }));
+  d.followups.filter(f => f.assegnato_a === me() && !f.fatto).forEach(f => { const a = d.activities.find(x => x.id === f.attivita_id); if (!a) return;
+    mine.push({ kind: "f", id: f.id, act: a, title: f.testo, day: f.scadenza, room: f.stanza_id, sub: "Follow-up di «" + a.titolo + "»" }); });
+  return mine.sort((x, y) => (x.day || "9999").localeCompare(y.day || "9999"));
+}
+function myRow(x) {
+  const late = x.day && x.day < today();
+  return `<div class="my-it" data-open="${x.act.id}">
+    ${x.kind === "f" ? `<button type="button" class="chk" data-fu="${x.id}" title="Segna come fatto" aria-label="Segna come fatto"></button>` : `<button type="button" class="chk" data-done="${x.id}" title="Segna l'attività come fatta" aria-label="Segna come fatta"></button>`}
+    <div class="b"><span class="t">${esc(x.title)}</span>
+      <span class="s">${rtag(x.room)}${x.day ? `<span class="${late ? "late" : ""}">${late ? "scaduta " : ""}${relDay(x.day)}</span>` : `<span>senza data</span>`}<span>${esc(x.sub)}</span></span></div></div>`;
+}
+function bindMyRows(after) {
+  $$("[data-open]").forEach(el => el.onclick = e => { if (e.target.closest(".chk")) return; const a = S.data.activities.find(x => x.id === el.dataset.open); if (a) openActivity(a); });
+  $$("[data-fu]").forEach(b => b.onclick = async e => { e.stopPropagation(); b.classList.add("on"); b.innerHTML = CHECK; await api.toggle_followup(b.dataset.fu); toast("Follow-up fatto"); await refresh(); if (after) after(); });
+  $$("[data-done]").forEach(b => b.onclick = async e => { e.stopPropagation(); b.classList.add("on"); b.innerHTML = CHECK; await api.set_activity_state(b.dataset.done, "fatto"); toast("Attività fatta"); await refresh(); if (after) after(); });
+}
+
+function viewHome() {
+  const d = S.data, t = today(), t7 = addDays(t, 7);
+  const items = myItems();
+  const late = items.filter(x => x.day && x.day < t), week = items.filter(x => x.day && x.day >= t && x.day <= t7), later = items.filter(x => !x.day || x.day > t7);
+  const meetings = d.activities.filter(a => a.tipo === "riunione" && a.giorno && a.giorno >= t).slice(0, 5);
+  const doneMine = d.activities.filter(a => a.assegnata_a === me() && a.stato === "fatto" && a.completata_il).sort((a, b) => b.completata_il.localeCompare(a.completata_il)).slice(0, 4);
+  const next = meetings[0];
+  const grp = (title, xs, cls) => xs.length ? `<div class="my-grp ${cls || ""}">${title} · ${xs.length}</div>${xs.map(myRow).join("")}` : "";
+  $("#view").innerHTML = `
+    <section class="hn-kpis">
+      <button class="card hn-saldo" data-go="attivita"><span class="lbl">Da fare per me</span><span class="big num">${items.length}</span>
+        <span class="note"><span class="chipy ${late.length ? "neg" : ""}">${late.length ? late.length + " in ritardo" : "niente in ritardo"}</span>in tutte le tue stanze</span></button>
+      <button class="card" data-go="attivita"><span class="lbl">Questa settimana</span><span class="big num">${week.length}</span><span class="note">entro ${shortDate(t7)}</span></button>
+      <button class="card" data-go="agenda"><span class="lbl">Prossima riunione</span><span class="big" style="font-size:22px">${next ? esc(relDay(next.giorno)) : "—"}</span><span class="note">${next ? esc(next.titolo) + (next.ora ? " · " + esc(next.ora) : "") : "nessuna in calendario"}</span></button>
+      <button class="card" data-go="stanze"><span class="lbl">Le tue stanze</span><span class="big num">${openRooms().filter(r => r.mia).length}</span><span class="note">${openRooms().filter(r => r.mia).map(r => esc(r.nome)).slice(0, 3).join(", ")}</span></button>
+    </section>
+    <section class="hn-row">
+      <div class="card"><div class="hn-head"><h2>Le mie cose da fare</h2>${openRooms().length ? `<button class="btn" id="h-new">+ Nuova attività</button>` : ""}</div>
+        ${items.length ? `<div class="my-list">${grp("Scadute", late, "late")}${grp("Questa settimana", week)}${grp("Più avanti", later)}</div>` : `<p class="hn-empty">Niente assegnato a te: tutto in ordine.</p>`}</div>
+      <div class="card"><h2>Prossime riunioni</h2>
+        ${meetings.length ? meetings.map(a => { const dd = new Date(a.giorno + "T12:00:00");
+          return `<div class="hn-due clickable" data-open="${a.id}"><div class="d"><b>${dd.getDate()}</b><span>${MESI_BREVI[dd.getMonth()]}</span></div><span class="n">${esc(a.titolo)}<br><small class="muted">${a.ora ? esc(a.ora) + " · " : ""}${esc((roomById(a.stanza_id) || {}).nome || "")}</small></span></div>`; }).join("")
+          : `<p class="hn-empty">Nessuna riunione in calendario.</p>`}
+        <h2 style="margin-top:20px">Fatte da te di recente</h2>
+        ${doneMine.length ? doneMine.map(a => `<div class="hn-due clickable" data-open="${a.id}"><div class="d" style="color:var(--in)">${CHECK.replace("<svg", '<svg width="20" height="20" style="stroke:currentColor;fill:none;stroke-width:2.5"')}</div><span class="n">${esc(a.titolo)}<br><small class="muted">${relDay(a.completata_il)}</small></span></div>`).join("")
+          : `<p class="hn-empty">Ancora niente.</p>`}</div>
+    </section>`;
+  $$("#view [data-go]").forEach(b => b.onclick = () => goView(b.dataset.go));
+  if ($("#h-new")) $("#h-new").onclick = () => openActivityForm(null, { assegnata_a: me() });
+  bindMyRows();
+}
+
+/* ==========================================================================
+   Calendario e agenda
+   ========================================================================== */
+function viewCalendario() {
+  const [y, m] = S.month.split("-").map(Number);
+  const first = new Date(y, m - 1, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+  const acts = roomActs().filter(a => a.giorno);
+  const t = today();
+  let cells = "";
+  const lead = (first.getDay() + 6) % 7, nDays = new Date(y, m, 0).getDate(), total = Math.ceil((lead + nDays) / 7) * 7;
+  for (let i = 0; i < total; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const iso = isoOf(d), out = d.getMonth() !== m - 1;
+    const evs = acts.filter(a => a.giorno === iso);
+    cells += `<div class="cal-d${out ? " out" : ""}${iso === t ? " today" : ""}" data-day="${iso}"><span class="n">${d.getDate()}</span>
+      ${evs.slice(0, 3).map(a => { const r = roomById(a.stanza_id) || { colore: "#5C6470" };
+        return `<button type="button" class="cal-e${a.stato === "fatto" && a.tipo !== "riunione" ? " done" : ""}" data-ev="${a.id}" style="background:${r.colore}26;box-shadow:inset 3px 0 0 ${r.colore}" title="${esc(a.titolo)}">${a.ora ? esc(a.ora) + " " : ""}${esc(a.titolo)}</button>`; }).join("")}
+      ${evs.length > 3 ? `<span class="cal-more">+${evs.length - 3} altre</span>` : ""}</div>`;
+  }
+  $("#view").innerHTML = `<div class="cal"><div class="cal-h">${GG.map(g => `<div>${g}</div>`).join("")}</div><div class="cal-g">${cells}</div></div>
+    <p class="hint" style="margin-top:12px">Tocca un giorno per aggiungere un'attività in quella data. ${S.room ? "" : "Stai vedendo tutte le tue stanze: scegline una nel menu a destra per filtrare."}</p>`;
+  $$("[data-ev]").forEach(b => b.onclick = e => { if (window.matchMedia("(max-width: 820px)").matches) return; e.stopPropagation(); const a = S.data.activities.find(x => x.id === b.dataset.ev); if (a) openActivity(a); });
+  const narrow = window.matchMedia("(max-width: 820px)").matches;
+  $$("[data-day]").forEach(c => c.onclick = () => {
+    // sul telefono le voci sono righine: toccando un giorno con impegni si apre l'agenda da quel giorno
+    if (narrow && c.querySelector("[data-ev]")) { S.agendaFrom = c.dataset.day; return goView("agenda"); }
+    if (openRooms().length) openActivityForm(null, { giorno: c.dataset.day }); });
+  $$(".cal-more").forEach(x => x.onclick = e => { e.stopPropagation(); const day = x.closest("[data-day]").dataset.day; S.agendaFrom = day; goView("agenda"); });
+}
+
+function viewAgenda() {
+  const from = S.agendaFrom || today(); S.agendaFrom = null;
+  const to = addDays(from, 56);
+  const acts = roomActs().filter(a => a.giorno && a.giorno >= from && a.giorno <= to);
+  const days = [...new Set(acts.map(a => a.giorno))].sort();
+  const undated = roomActs().filter(a => !a.giorno && a.stato !== "fatto");
+  $("#view").innerHTML = `<div class="card">${days.length ? days.map(day => { const dd = new Date(day + "T12:00:00");
+      return `<div class="agenda-day"><div class="d"><b>${dd.getDate()}</b><span>${GIORNI[dd.getDay()].slice(0, 3)} ${MESI_BREVI[dd.getMonth()]}</span></div>
+        <div class="items">${acts.filter(a => a.giorno === day).map(actLine).join("")}</div></div>`; }).join("")
+    : `<p class="hn-empty">Niente in calendario nelle prossime 8 settimane${S.room ? " in questa stanza" : ""}.</p>`}</div>
+    ${undated.length ? `<div class="card" style="margin-top:16px"><h2>Senza data</h2><div class="my-list">${undated.map(actLine).join("")}</div></div>` : ""}`;
+  $$("[data-open]").forEach(el => el.onclick = () => { const a = S.data.activities.find(x => x.id === el.dataset.open); if (a) openActivity(a); });
+}
+function actLine(a) {
+  const f = fupsOf(a.id), done = f.filter(x => x.fatto).length;
+  return `<div class="my-it" data-open="${a.id}"><div class="b"><span class="t">${a.ora ? esc(a.ora) + " · " : ""}${esc(a.titolo)}</span>
+    <span class="s"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${rtag(a.stanza_id)}${a.tipo !== "riunione" ? `<span class="badge ${STATO_BADGE[a.stato]}">${STATO_LABEL[a.stato]}</span>` : ""}
+    ${a.assegnata_a ? `<span>${esc(memberName(a.assegnata_a))}</span>` : ""}${f.length ? `<span>${done}/${f.length} follow-up</span>` : ""}${a.n_comm ? `<span>${a.n_comm} commenti</span>` : ""}</span></div></div>`;
+}
+
+/* ==========================================================================
+   Attività
+   ========================================================================== */
+function viewAttivita() {
+  const all = roomActs().filter(a => a.tipo !== "riunione" || S.actFilter !== "aperte");
+  const list = all.filter(a => S.actFilter === "tutte" ? true : S.actFilter === "fatte" ? a.stato === "fatto" : a.stato !== "fatto" || (a.tipo === "riunione" && a.giorno >= today()));
+  list.sort((a, b) => S.actFilter === "fatte" ? (b.completata_il || "").localeCompare(a.completata_il || "") : (a.giorno || "9999").localeCompare(b.giorno || "9999"));
+  $("#view").innerHTML = `
+    <div class="toolbar2"><div class="seg" id="af-seg"><button type="button" data-f="aperte">Aperte</button><button type="button" data-f="fatte">Fatte</button><button type="button" data-f="tutte">Tutte</button></div>
+      <span class="muted">${list.length} ${list.length === 1 ? "voce" : "voci"}</span><div class="grow"></div>
+      ${openRooms().length ? `<button class="btn primary" id="a-new">+ Nuova attività</button>` : ""}</div>
+    ${list.length ? `<div class="act-list">${list.map(a => { const f = fupsOf(a.id), done = f.filter(x => x.fatto).length;
+      return `<button type="button" class="card act-card" data-open="${a.id}">
+        <div class="atop"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${rtag(a.stanza_id)}${a.tipo !== "riunione" ? `<span class="badge ${STATO_BADGE[a.stato]}">${STATO_LABEL[a.stato]}</span>` : ""}</div>
+        <h3>${esc(a.titolo)}</h3>
+        <div class="meta">${a.assegnata_a ? `${av(a.assegnata_a)}<span>${esc(memberName(a.assegnata_a))}</span>` : `<span>Nessun responsabile</span>`}
+          ${a.giorno ? `<span class="${isLate(a) ? "out" : ""}">${isLate(a) ? "scaduta " : ""}${relDay(a.giorno)}${a.ora ? " · " + esc(a.ora) : ""}</span>` : ""}${a.n_comm ? `<span>${a.n_comm} ${a.n_comm === 1 ? "commento" : "commenti"}</span>` : ""}</div>
+        ${f.length ? `<div class="prog" title="${done} di ${f.length} follow-up fatti"><div style="width:${Math.round(done / f.length * 100)}%"></div></div><span class="muted" style="font-size:12px">${done} di ${f.length} follow-up fatti</span>` : ""}
+      </button>`; }).join("")}</div>`
+    : `<div class="card"><p class="hn-empty">${S.actFilter === "fatte" ? "Nessuna attività fatta" : "Nessuna attività aperta"}${S.room ? " in questa stanza" : ""}.</p></div>`}`;
+  $$("#af-seg button").forEach(b => { b.classList.toggle("on", b.dataset.f === S.actFilter); b.onclick = () => { S.actFilter = b.dataset.f; viewAttivita(); }; });
+  if ($("#a-new")) $("#a-new").onclick = () => openActivityForm(null, {});
+  $$("[data-open]").forEach(el => el.onclick = () => { const a = S.data.activities.find(x => x.id === el.dataset.open); if (a) openActivity(a); });
+}
+
+/* ---------- finestra modale ---------- */
+function modal(html) {
+  closeModal();
+  const o = document.createElement("div"); o.className = "overlay"; o.id = "overlay";
+  o.innerHTML = `<form class="modal" id="mform">${html}</form>`;
+  o.onmousedown = e => { if (e.target === o) closeModal(); };
+  document.body.appendChild(o); return o;
+}
+function closeModal() { $("#overlay")?.remove(); }
+const memberOptions = (sel, roomId, emptyLabel = "Nessuno") => {
+  const r = roomById(roomId); const ids = r ? r.membri : activeMembers().map(m => m.id);
+  return `<option value="">${emptyLabel}</option>` + activeMembers().filter(m => ids.includes(m.id) || m.id === sel).map(m => `<option value="${m.id}"${m.id === sel ? " selected" : ""}>${esc(m.nome)}${m.id === me() ? " (io)" : ""}</option>`).join("");
+};
+
+function openActivityForm(a, preset) {
+  const x = a || Object.assign({ tipo: "attivita", stato: "da_fare", stanza_id: S.room || (openRooms().find(r => r.generale) || openRooms()[0] || {}).id }, preset || {});
+  modal(`<h2>${a ? "Modifica" : "Nuova"} ${a ? TIPO_LABEL[x.tipo].toLowerCase() : "attività"}</h2>
+    <div class="f"><span>Tipo</span><div class="seg" id="t-seg">${Object.entries(TIPO_LABEL).map(([k, l]) => `<button type="button" data-t="${k}">${l}</button>`).join("")}</div></div>
+    <label class="f"><span>Titolo</span><input type="text" id="a-tit" value="${esc(x.titolo || "")}" maxlength="200" required></label>
+    <div class="row2"><label class="f"><span>Stanza</span><select id="a-room">${openRooms().map(r => `<option value="${r.id}"${r.id === x.stanza_id ? " selected" : ""}>${esc(r.nome)}</option>`).join("")}</select></label>
+      <label class="f" id="a-who-f"><span>Responsabile</span><select id="a-who">${memberOptions(x.assegnata_a, x.stanza_id)}</select></label></div>
+    <div class="row2"><label class="f"><span id="a-day-l">Entro il</span><input type="date" id="a-day" value="${esc(x.giorno || "")}"></label>
+      <label class="f" id="a-ora-f"><span>Ora</span><input type="time" id="a-ora" value="${esc(x.ora || "")}"></label>
+      <div class="f" id="a-st-f"><span>Stato</span><div class="seg" id="s-seg">${Object.entries(STATO_LABEL).map(([k, l]) => `<button type="button" data-s="${k}">${l}</button>`).join("")}</div></div></div>
+    <label class="f"><span>Descrizione (facoltativa)</span><textarea id="a-desc" rows="3">${esc(x.descrizione || "")}</textarea></label>
+    <p class="err" id="a-err"></p>
+    <div class="actions">${a ? `<button type="button" class="btn danger" id="a-del">Elimina</button>` : ""}<div class="grow"></div><button type="button" class="btn" id="a-no">Annulla</button><button class="btn primary">Salva</button></div>`);
+  $("#mform").style.width = "620px";
+  let tipo = x.tipo, stato = x.stato;
+  const sync = () => {
+    $$("#t-seg button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
+    $$("#s-seg button").forEach(b => b.classList.toggle("on", b.dataset.s === stato));
+    $("#a-ora-f").hidden = tipo !== "riunione"; $("#a-st-f").hidden = tipo === "riunione"; $("#a-who-f").hidden = tipo === "riunione";
+    $("#a-day-l").textContent = tipo === "attivita" ? "Entro il (facoltativo)" : "Giorno";
+  };
+  $$("#t-seg button").forEach(b => b.onclick = () => { tipo = b.dataset.t; sync(); });
+  $$("#s-seg button").forEach(b => b.onclick = () => { stato = b.dataset.s; sync(); });
+  $("#a-room").onchange = () => { $("#a-who").innerHTML = memberOptions($("#a-who").value, $("#a-room").value); };
+  sync(); $("#a-tit").focus();
+  $("#a-no").onclick = () => a ? openActivity(a) : closeModal();
+  if ($("#a-del")) $("#a-del").onclick = async () => {
+    if (!confirm("Eliminare questa voce con i suoi follow-up e commenti?")) return;
+    const r = await api.delete_activity(a.id); if (r.error) return $("#a-err").textContent = r.error;
+    closeModal(); toast("Eliminata"); refresh();
+  };
+  $("#mform").onsubmit = async e => { e.preventDefault();
+    const r = await api.save_activity({ id: a && a.id, tipo, stato, titolo: $("#a-tit").value, stanza_id: $("#a-room").value,
+      assegnata_a: tipo === "riunione" ? null : $("#a-who").value, giorno: $("#a-day").value, ora: $("#a-ora").value, descrizione: $("#a-desc").value });
+    if (r.error) return $("#a-err").textContent = r.error;
+    toast("Salvato"); await refresh();
+    const saved = S.data.activities.find(z => z.id === r.id); if (saved) openActivity(saved); else closeModal();
+  };
+}
+
+async function openActivity(a) {
+  const room = roomById(a.stanza_id), canWrite = room && !room.archiviata;
+  const f = fupsOf(a.id), cm = await api.comments(a.id);
+  modal(`<div class="ad-top"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${rtag(a.stanza_id)}${room && room.archiviata ? `<span class="badge muted">Stanza archiviata</span>` : ""}<div class="grow"></div>
+      ${canWrite ? `<button type="button" class="btn" id="ad-edit">Modifica</button>` : ""}<button type="button" class="btn" id="ad-close">Chiudi</button></div>
+    <h2 class="ad-title">${esc(a.titolo)}</h2>
+    <div class="ad-scroll">
+    ${a.tipo !== "riunione" ? `<div class="seg" id="st-seg">${Object.entries(STATO_LABEL).map(([k, l]) => `<button type="button" data-s="${k}"${canWrite ? "" : " disabled"}>${l}</button>`).join("")}</div>` : ""}
+    <div class="ad-meta">
+      ${a.tipo !== "riunione" ? `<div><span>Responsabile</span><b>${a.assegnata_a ? esc(memberName(a.assegnata_a)) : "Nessuno"}</b></div>` : `<div><span>Ora</span><b>${esc(a.ora || "—")}</b></div>`}
+      <div><span>${a.tipo === "attivita" ? "Entro il" : "Giorno"}</span><b class="${isLate(a) ? "out" : ""}">${a.giorno ? esc(longDate(a.giorno)) : "Senza data"}</b></div>
+    </div>
+    ${a.descrizione ? `<p style="white-space:pre-line;margin:0 0 6px">${esc(a.descrizione)}</p>` : ""}
+    <p class="hint" style="margin:0">Creata da ${esc(memberName(a.creata_da))}${a.completata_il ? ` · fatta ${relDay(a.completata_il)}` : ""}</p>
+
+    <div class="ad-sec">Follow-up${f.length ? ` · ${f.filter(z => z.fatto).length} di ${f.length}` : ""}</div>
+    ${f.map(z => `<div class="fu${z.fatto ? " done" : ""}"><button type="button" class="chk${z.fatto ? " on" : ""}" data-tg="${z.id}"${canWrite ? "" : " disabled"} aria-label="Fatto">${z.fatto ? CHECK : ""}</button>
+      <span class="ftx">${esc(z.testo)}</span><span class="fwho">${z.assegnato_a ? esc(memberName(z.assegnato_a)) : ""}${z.scadenza ? " · " + relDay(z.scadenza) : ""}</span>
+      ${canWrite ? `<button type="button" class="x" data-fx="${z.id}" title="Togli" aria-label="Togli">×</button>` : ""}</div>`).join("") || `<p class="hint" style="margin:0">Nessun follow-up: aggiungi i piccoli passi, ognuno con chi e quando.</p>`}
+    ${canWrite ? `<div class="fu-add"><input type="text" id="fu-t" placeholder="Nuovo follow-up…" maxlength="300" aria-label="Nuovo follow-up">
+      <select id="fu-w" aria-label="Chi">${memberOptions(null, a.stanza_id, "Chi?")}</select><input type="date" id="fu-d" aria-label="Entro il">
+      <button type="button" class="btn" id="fu-add">Aggiungi</button></div>` : ""}
+
+    <div class="ad-sec">Commenti${cm.length ? " · " + cm.length : ""}</div>
+    ${cm.map(c => `<div class="cm">${av(c.autore)}<div class="b"><b>${esc(c.nome || "—")}</b><small>${timeAgo(c.creato_il)}</small><br><span style="white-space:pre-line">${esc(c.testo)}</span></div>
+      ${c.autore === me() || isAdmin() ? `<button type="button" class="x" data-cx="${c.id}">Elimina</button>` : ""}</div>`).join("") || `<p class="hint" style="margin:0">Ancora nessun commento.</p>`}
+    ${canWrite ? `<div class="cm-add"><textarea id="cm-t" rows="2" placeholder="Scrivi un commento… (⌘Invio per inviare)" aria-label="Commento"></textarea><button type="button" class="btn primary" id="cm-send">Invia</button></div>` : ""}
+    </div>`);
+  $("#mform").style.width = "660px";
+  const reopen = async () => { await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n); else closeModal(); };
+  $("#ad-close").onclick = closeModal;
+  if ($("#ad-edit")) $("#ad-edit").onclick = () => openActivityForm(a);
+  $$("#st-seg button").forEach(b => { b.classList.toggle("on", b.dataset.s === a.stato);
+    b.onclick = async () => { const r = await api.set_activity_state(a.id, b.dataset.s); if (r.error) return toast(r.error); toast(STATO_LABEL[b.dataset.s]); reopen(); }; });
+  $$("[data-tg]").forEach(b => b.onclick = async () => { await api.toggle_followup(b.dataset.tg); reopen(); });
+  $$("[data-fx]").forEach(b => b.onclick = async () => { await api.delete_followup(b.dataset.fx); reopen(); });
+  $$("[data-cx]").forEach(b => b.onclick = async () => { if (!confirm("Eliminare il commento?")) return; const r = await api.delete_comment(b.dataset.cx); if (r.error) return toast(r.error); reopen(); });
+  if ($("#fu-add")) {
+    const add = async () => { const r = await api.save_followup({ attivita_id: a.id, testo: $("#fu-t").value, assegnato_a: $("#fu-w").value, scadenza: $("#fu-d").value });
+      if (r.error) return toast(r.error); reopen(); };
+    $("#fu-add").onclick = add; $("#fu-t").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+  }
+  if ($("#cm-send")) {
+    const send = async () => { const r = await api.add_comment(a.id, $("#cm-t").value); if (r.error) return toast(r.error); reopen(); };
+    $("#cm-send").onclick = send; $("#cm-t").onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } };
+  }
+  $("#mform").onsubmit = e => e.preventDefault();
+}
+
+/* ==========================================================================
+   Riepilogo
+   ========================================================================== */
+function viewRiepilogo() {
+  const t = today(), acts = roomActs().filter(a => a.tipo !== "riunione"), r = roomById(S.room);
+  const done = acts.filter(a => a.stato === "fatto"), prog = acts.filter(a => a.stato === "in_corso"), todo = acts.filter(a => a.stato === "da_fare"), late = acts.filter(isLate);
+  const ids = new Set(roomActs().map(a => a.id));
+  const fups = S.data.followups.filter(f => ids.has(f.attivita_id));
+  const people = (r ? r.membri : activeMembers().map(m => m.id)).map(id => {
+    const mine = acts.filter(a => a.assegnata_a === id), mf = fups.filter(f => f.assegnato_a === id);
+    const tot = mine.length + mf.length, ok = mine.filter(a => a.stato === "fatto").length + mf.filter(f => f.fatto).length;
+    return { id, tot, ok };
+  }).filter(p => p.tot).sort((a, b) => b.tot - a.tot);
+  const nextF = fups.filter(f => !f.fatto && f.scadenza && f.scadenza >= t).sort((a, b) => a.scadenza.localeCompare(b.scadenza)).slice(0, 6);
+  const nextA = acts.filter(a => a.stato !== "fatto" && a.giorno && a.giorno >= t).slice(0, 6);
+  const recent = done.filter(a => a.completata_il).sort((a, b) => b.completata_il.localeCompare(a.completata_il)).slice(0, 6);
+  $("#view").innerHTML = `
+    ${r ? `<p class="muted" style="margin:-6px 0 14px">${esc(r.nome)}${r.descrizione ? " · " + esc(r.descrizione) : ""} · ${r.membri.length} ${r.membri.length === 1 ? "membro" : "membri"}</p>` : `<p class="muted" style="margin:-6px 0 14px">Tutte le tue stanze. Scegline una nel menu a destra per vedere solo quella.</p>`}
+    <section class="hn-kpis">
+      <div class="card hn-saldo"><span class="lbl">Fatte</span><span class="big num">${done.length}</span><span class="note"><span class="chipy">${acts.length ? Math.round(done.length / acts.length * 100) : 0}%</span>di ${acts.length} attività</span></div>
+      <div class="card"><span class="lbl">In corso</span><span class="big num">${prog.length}</span><span class="note">qualcuno ci sta lavorando</span></div>
+      <div class="card"><span class="lbl">Da fare</span><span class="big num">${todo.length}</span><span class="note">non ancora iniziate</span></div>
+      <div class="card"><span class="lbl">In ritardo</span><span class="big num ${late.length ? "out" : ""}">${late.length}</span><span class="note">data passata, non fatte</span></div>
+    </section>
+    <section class="hn-row3">
+      <div class="card"><h2>Avanzamento per persona</h2>
+        ${people.length ? people.map(p => `<div class="pp"><div>${av(p.id)}<span>${esc(memberName(p.id))}</span><span class="grow"></span><span class="muted">${p.ok} di ${p.tot}</span></div>
+          <div class="tr"><div style="width:${Math.max(2, Math.round(p.ok / p.tot * 100))}%"></div></div></div>`).join("") : `<p class="hn-empty">Ancora nessuna attività assegnata.</p>`}
+        <p class="hint">Attività e follow-up assegnati a ciascuno.</p></div>
+      <div class="card"><h2>Prossime scadenze</h2>
+        ${nextA.concat(nextF.map(f => ({ id: f.attivita_id, titolo: f.testo, giorno: f.scadenza, assegnata_a: f.assegnato_a, fu: true }))).sort((a, b) => a.giorno.localeCompare(b.giorno)).slice(0, 7)
+          .map(x => { const dd = new Date(x.giorno + "T12:00:00"); return `<div class="hn-due clickable" data-open="${x.id}"><div class="d"><b>${dd.getDate()}</b><span>${MESI_BREVI[dd.getMonth()]}</span></div>
+            <span class="n">${esc(x.titolo)}<br><small class="muted">${x.fu ? "Follow-up · " : ""}${x.assegnata_a ? esc(memberName(x.assegnata_a)) : "senza responsabile"}</small></span></div>`; }).join("") || `<p class="hn-empty">Niente in scadenza.</p>`}</div>
+      <div class="card"><h2>Completate di recente</h2>
+        ${recent.map(a => `<div class="hn-due clickable" data-open="${a.id}"><div class="d" style="color:var(--in)">${CHECK.replace("<svg", '<svg width="20" height="20" style="stroke:currentColor;fill:none;stroke-width:2.5"')}</div>
+          <span class="n">${esc(a.titolo)}<br><small class="muted">${relDay(a.completata_il)}${a.assegnata_a ? " · " + esc(memberName(a.assegnata_a)) : ""}</small></span></div>`).join("") || `<p class="hn-empty">Ancora niente di completato.</p>`}</div>
+    </section>`;
+  $$("[data-open]").forEach(el => el.onclick = () => { const a = S.data.activities.find(x => x.id === el.dataset.open); if (a) openActivity(a); });
+}
+
+/* ==========================================================================
+   Stanze
+   ========================================================================== */
+function viewStanze() {
+  const list = rooms().filter(r => !r.archiviata || S.showArch);
+  const nArch = rooms().filter(r => r.archiviata).length;
+  $("#view").innerHTML = `
+    <div class="toolbar2"><span class="muted">${isAdmin() ? "Come amministratore vedi tutte le stanze." : "Le stanze di cui fai parte."}</span><div class="grow"></div>
+      ${nArch ? `<button class="btn link" id="r-arch">${S.showArch ? "Nascondi archiviate" : `Mostra archiviate (${nArch})`}</button>` : ""}
+      ${isAdmin() ? `<button class="btn primary" id="r-new">+ Nuova stanza</button>` : ""}</div>
+    <div class="rooms">${list.map(r => { const acts = S.data.activities.filter(a => a.stanza_id === r.id && a.tipo !== "riunione");
+      const open = acts.filter(a => a.stato !== "fatto").length;
+      return `<div class="card room${r.archiviata ? " arch" : ""}"><div class="rh"><i class="rdot" style="background:${r.colore};width:14px;height:14px"></i><b>${esc(r.nome)}</b>
+          ${r.generale ? `<span class="badge muted">Tutto il gruppo</span>` : r.archiviata ? `<span class="badge muted">Archiviata</span>` : ""}</div>
+        ${r.descrizione ? `<p class="muted" style="margin:0;font-size:13.5px">${esc(r.descrizione)}</p>` : ""}
+        <div class="avs">${r.membri.slice(0, 10).map(id => av(id)).join("")}</div>
+        <div class="rs"><span>${r.membri.length} ${r.membri.length === 1 ? "membro" : "membri"}</span><span>${open} aperte</span><span>${acts.length - open} fatte</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${!r.archiviata ? `<button class="btn" data-see="${r.id}">Apri</button>` : ""}
+          ${isAdmin() ? `<button class="btn" data-edit="${r.id}">Modifica</button>${r.generale ? "" : `<button class="btn link" data-arch="${r.id}">${r.archiviata ? "Riapri" : "Archivia"}</button>`}` : ""}</div></div>`; }).join("")}</div>`;
+  if ($("#r-arch")) $("#r-arch").onclick = () => { S.showArch = !S.showArch; viewStanze(); };
+  if ($("#r-new")) $("#r-new").onclick = () => openRoom(null);
+  $$("[data-see]").forEach(b => b.onclick = () => { S.room = b.dataset.see; try { localStorage.setItem("cdi-stanza", S.room); } catch (e) { } goView("riepilogo"); });
+  $$("[data-edit]").forEach(b => b.onclick = () => openRoom(roomById(b.dataset.edit)));
+  $$("[data-arch]").forEach(b => b.onclick = async () => { const r = roomById(b.dataset.arch);
+    if (!r.archiviata && !confirm(`Archiviare «${r.nome}»? Non si potranno aggiungere attività; lo storico resta consultabile.`)) return;
+    const res = await api.archive_room(r.id, !r.archiviata); if (res.error) return toast(res.error); toast(r.archiviata ? "Stanza riaperta" : "Stanza archiviata"); refresh(); });
+}
+
+function openRoom(r) {
+  const x = r || { nome: "", colore: ROOM_COLORS[rooms().length % ROOM_COLORS.length], membri: [me()] };
+  let color = x.colore;
+  modal(`<h2>${r ? "Modifica stanza" : "Nuova stanza"}</h2>
+    <label class="f"><span>Nome</span><input type="text" id="r-nome" value="${esc(x.nome)}" maxlength="60" required placeholder="es. Commissione mensa"></label>
+    <label class="f"><span>Di cosa si occupa (facoltativo)</span><input type="text" id="r-desc" value="${esc(x.descrizione || "")}" maxlength="500"></label>
+    <div class="f"><span>Colore</span><div class="swatches">${ROOM_COLORS.map(c => `<button type="button" data-c="${c}" style="background:${c}" aria-label="Colore ${c}"></button>`).join("")}</div></div>
+    ${x.generale ? `<p class="hint">Nella stanza Generale ci sono sempre tutti i membri attivi.</p>`
+      : `<div class="f"><span>Chi ne fa parte</span><div class="mchk">${activeMembers().map(m => `<label><input type="checkbox" value="${m.id}"${x.membri.includes(m.id) || m.id === me() ? " checked" : ""}${m.id === me() ? " disabled" : ""}> ${av(m.id)} ${esc(m.nome)}${m.id === me() ? " (tu)" : ""}</label>`).join("")}</div></div>
+         <p class="hint">Chi non è nella stanza non la vede proprio, nemmeno nei conteggi. Chi viene tolto smette subito di vederla.</p>`}
+    <p class="err" id="r-err"></p>
+    <div class="actions"><div class="grow"></div><button type="button" class="btn" id="r-no">Annulla</button><button class="btn primary">${r ? "Salva" : "Crea stanza"}</button></div>`);
+  $("#mform").style.width = "560px";
+  const paint = () => $$(".swatches button").forEach(b => b.classList.toggle("on", b.dataset.c === color));
+  $$(".swatches button").forEach(b => b.onclick = () => { color = b.dataset.c; paint(); }); paint();
+  $("#r-no").onclick = closeModal; $("#r-nome").focus();
+  $("#mform").onsubmit = async e => { e.preventDefault();
+    const res = await api.save_room({ id: r && r.id, nome: $("#r-nome").value, descrizione: $("#r-desc").value, colore: color, membri: $$(".mchk input:checked").map(i => i.value) });
+    if (res.error) return $("#r-err").textContent = res.error;
+    closeModal(); toast(r ? "Stanza salvata" : "Stanza creata"); refresh();
+  };
+}
+
+/* ==========================================================================
+   Impostazioni (come Finanze: profilo, aspetto, sincronizzazione, programma con aggiornamento)
+   ========================================================================== */
+function viewImpostazioni() {
+  const st = S.status;
+  $("#view").innerHTML = `<div class="settings">
+    <div class="card"><h2>Il tuo profilo</h2>
+      <p class="hint">${esc(st.nome || "")} · nome utente <b>${esc(st.utente || "")}</b>${isAdmin() ? " · amministratore" : ""}. Il nome lo cambia l'amministratore.</p>
+      <h2 style="margin-top:8px">Cambia password</h2>
+      <p class="hint">La password è solo tua: è salvata cifrata e nessuno può vederla.</p>
+      <div class="row2"><label class="f"><span>Nuova password (almeno 10 caratteri)</span><input type="password" id="p-pw1" autocomplete="new-password"></label>
+        <label class="f"><span>Ripeti la nuova password</span><input type="password" id="p-pw2" autocomplete="new-password"></label></div>
+      <button class="btn" id="p-pw-save">Cambia password</button><p class="err" id="p-err"></p></div>
+
+    <div class="card"><h2>Sincronizzazione</h2>
+      <p class="hint">I dati sono salvati su questo ${st.web ? "dispositivo" : "Mac"} e si allineano con Supabase ${st.web ? "ogni minuto" : "ogni 5 minuti"} e dopo ogni modifica. Si scaricano solo le stanze di cui fai parte.
+        ${st.last_sync ? `Ultima sincronizzazione: ${new Date(st.last_sync).toLocaleString("it-IT")}.` : ""} ${st.pending ? `<b>${st.pending} modifiche in attesa di invio.</b>` : ""}</p>
+      ${st.error && st.error !== "offline" ? `<p class="err">${esc(st.error)}</p>` : ""}
+      <button class="btn" id="s-sync">Sincronizza ora</button></div>
+
+    ${st.web ? `<div class="card"><h2>App</h2>
+      <p class="hint">Versione <b id="upd-ver">…</b>. Si aggiorna da sola: quando c'è una versione nuova la prendi alla prima apertura con internet.</p>
+      <p class="hint">Per averla come un'app: su iPhone apri questo indirizzo con Safari › Condividi › <b>Aggiungi alla schermata Home</b>; su Android, menu di Chrome › <b>Installa app</b>.</p></div>`
+    : `<div class="card" id="updcard"><h2>Programma</h2>
+      <p class="hint">Versione installata: <b id="upd-ver">…</b>. Quando ti arriva un aggiornamento, scarica <b>consiglio-istituto-mac.zip</b> (non serve aprirlo),
+        poi premi il pulsante e sceglilo: il programma si aggiorna, si chiude e si riapre da solo. I dati restano come sono.</p>
+      <button class="btn primary" id="upd-go">Aggiorna programma…</button> <span class="muted" id="upd-st"></span></div>`}
+
+    ${isAdmin() ? `<div class="card help">${helpHtml(st)}</div>` : ""}
+
+    <div class="card"><h2>Esci</h2>
+      <p class="hint">Scollega questo ${st.web ? "dispositivo" : "Mac"} dal tuo utente. I dati restano su Supabase e tornano al prossimo accesso.</p>
+      <button class="btn danger" id="logout">Esci</button></div>
+  </div>`;
+  $("#p-pw-save").onclick = async () => {
+    const a = $("#p-pw1").value, b = $("#p-pw2").value;
+    if (a !== b) return $("#p-err").textContent = "Le due password non coincidono";
+    const r = await api.change_password(a); if (r.error) return $("#p-err").textContent = r.error;
+    $("#p-pw1").value = $("#p-pw2").value = ""; $("#p-err").textContent = ""; toast("Password cambiata");
+  };
+  $("#s-sync").onclick = syncNow;
+  api.update_info().then(r => { if ($("#upd-ver")) $("#upd-ver").textContent = r.version || "senza numero"; });
+  if ($("#upd-go")) $("#upd-go").onclick = updateProgram;
+  $("#logout").onclick = async () => {
+    let r = await api.logout(false);
+    if (r.confirm) { if (!confirm(`Ci sono ${r.confirm} modifiche non ancora inviate: uscendo andranno perse. Esci comunque?`)) return; r = await api.logout(true); }
+    S.data = null; renderLogin("", S.status.utente, "Sei uscito. I dati restano su Supabase.");
+  };
+}
+
+/* ---------- aggiornamento del programma: barra di avanzamento e conto alla rovescia al riavvio ---------- */
+async function updateProgram() {
+  const ub = $("#upd-go"), us = $("#upd-st");
+  const pick = await api.update_pick().catch(e => ({ error: String(e && e.message || e) })); if (!pick) return;
+  if (pick.error) return toast(pick.error);
+  const warn = pick.older ? " <b>È più vecchia di quella che hai.</b>" : pick.same ? " È la stessa che hai già." : "";
+  modal(`<h2>Aggiorna programma</h2><p>Zip scelto: versione <b>${esc(pick.version || "senza numero")}</b> (adesso hai la ${esc(pick.current || "?")}).${warn}</p>
+    <p class="hint">Il programma prova la versione nuova prima di installarla, poi si chiude e si riapre da solo. Le modifiche non ancora inviate partono prima della chiusura.</p>
+    <div class="actions"><div class="grow"></div><button type="button" class="btn" id="up-no">Annulla</button><button class="btn primary">Aggiorna</button></div>`);
+  $("#up-no").onclick = closeModal;
+  $("#mform").onsubmit = async e => { e.preventDefault();
+    ub.disabled = true;
+    // barra di avanzamento: l'aggiornamento gira in sottofondo, qui si chiede a che punto è
+    modal(`<h2>Aggiornamento in corso</h2><div class="upd-bar"><i id="upb" style="width:2%"></i></div>
+      <p class="upd-pct"><b id="upp">0%</b> <span class="muted" id="upt">Preparo l'aggiornamento…</span></p>
+      <p class="hint">Non chiudere il programma. Se ci sono librerie nuove da scaricare può volerci qualche minuto.</p>`);
+    const st = await api.update_start(pick.path).catch(e => ({ error: String(e && e.message || e) }));
+    let r = st;
+    if (!st.error) r = await new Promise(done => { const tick = async () => {
+      const p = await api.update_progress().catch(() => null);
+      if (p && $("#upb")) { $("#upb").style.width = Math.max(2, p.pct) + "%"; $("#upp").textContent = p.pct + "%"; $("#upt").textContent = p.text || ""; }
+      if (p && !p.running && p.result) return done(p.result);
+      setTimeout(tick, 400); }; tick(); });
+    closeModal();
+    if (r.error) { ub.disabled = false; us.textContent = ""; modal(`<h2>Aggiornamento non riuscito</h2><p>${esc(r.error)}</p><div class="actions"><div class="grow"></div><button type="button" class="btn primary" id="ue-ok">Ok</button></div>`); $("#ue-ok").onclick = closeModal; return; }
+    // conto alla rovescia prima del riavvio (con l'eventuale avviso sulle librerie ben visibile)
+    let n = r.warning ? 10 : 5; const tot = n;
+    modal(`<h2>Aggiornamento installato</h2><p>Versione <b>${esc(r.version)}</b>.${r.warning ? `</p><p class="notice wait">${esc(r.warning)}` : ""}</p>
+      <div class="upd-bar"><i id="upb" style="width:0%"></i></div><p class="upd-pct"><b id="upn">${n}</b> <span class="muted">secondi al riavvio. Il programma si chiude e si riapre da solo (ci vogliono ancora una decina di secondi).</span></p>
+      <div class="actions"><div class="grow"></div><button type="button" class="btn primary" id="upnow">Riavvia adesso</button></div>`);
+    let done = false; const go = () => { if (done) return; done = true; us.textContent = `Installata la versione ${r.version}. Riavvio…`; api.update_restart(); };
+    $("#upnow").onclick = go;
+    const tk = setInterval(() => { n--; if ($("#upn")) { $("#upn").textContent = Math.max(0, n); $("#upb").style.width = ((tot - n) / tot * 100) + "%"; }
+      if (n <= 0) { clearInterval(tk); go(); } }, 1000);
+  };
+}
+
+function helpHtml(st) {
+  return `<h2>Aiuto: collegare Supabase la prima volta</h2>
+    <p class="hint">Serve una volta sola, all'amministratore. Collegato a: <b>${esc(st.supabase_url || "nessun progetto")}</b>.</p>
+    <ol class="help-body">
+      <li>Su <b>supabase.com</b> crea un progetto nuovo (separato da Finanze di Famiglia), in una regione europea.</li>
+      <li>Apri <b>SQL Editor</b>, incolla il contenuto di <b>supabase.sql</b> (nella cartella del programma), scrivi il tuo nome utente al posto di nome.cognome e premi <b>Run</b>. Se avevi già eseguito una versione precedente, esegui solo gli aggiornamenti che mancano (supabase_aggiornamento_1, 2, 3…).</li>
+      <li>In <b>Authentication › Sign In / Providers › Email</b> spegni <b>«Confirm email»</b>: le email non servono, i codici li crei tu dal pannello Utenti.</li>
+      <li>Al primo avvio del programma incolla l'indirizzo del progetto e la chiave <b>publishable</b> (o la vecchia «anon public»), da <b>Project Settings › API Keys</b>.</li>
+      <li>Il tuo primo accesso: nel SQL Editor esegui <code>select public.codice_admin_iniziale();</code> e copia il codice che compare, poi nell'app scegli <b>Primo accesso</b>. Gli altri li crei da Impostazioni › Utenti con nome e cognome.</li>
+    </ol>`;
+}
+
+/* ==========================================================================
+   Utenti (solo amministratore)
+   ========================================================================== */
+async function viewUtenti() {
+  $("#view").innerHTML = `<div class="card"><p class="muted">Caricamento degli utenti…</p></div>`;
+  const r = await api.admin_users();
+  if (S.view !== "utenti") return;
+  if (r.error) { $("#view").innerHTML = `<div class="card"><p class="err">${esc(r.error)}</p></div>`; return; }
+  const ms = r.members, nA = ms.filter(m => m.stato === "attivo").length, nI = ms.filter(m => m.stato === "invitato").length, nC = ms.filter(m => m.stato === "chiuso").length;
+  const badge = m => m.ruolo === "admin" ? `<span class="badge" style="background:var(--move-bg);color:var(--move)">Amministratore</span>`
+    : m.stato === "attivo" ? `<span class="badge ok">Attivo</span>` : m.stato === "invitato" ? `<span class="badge wait">Invito in attesa</span>` : `<span class="badge muted">Profilo chiuso</span>`;
+  $("#view").innerHTML = `
+    <div class="admin-band"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/></svg>
+      <span>Pannello amministratore: visibile solo al tuo account. ${nA} attivi · ${nI} inviti in attesa · ${nC} chiusi.</span></div>
+    <p class="pw-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <span>Le password non sono visibili a nessuno, nemmeno da qui. Puoi solo creare un codice da mandare alla persona (per esempio su WhatsApp): è sempre lei a scegliere la propria password.</span></p>
+    <div class="card"><h2>Invita un membro</h2>
+      <p class="hint">Scrivi nome e cognome: il programma crea il nome utente e il codice di attivazione, con un messaggio pronto da mandare su WhatsApp.</p>
+      <div class="row3" style="align-items:end"><label class="f"><span>Nome</span><input type="text" id="i-nome" maxlength="40" placeholder="es. Giulia"></label>
+        <label class="f"><span>Cognome</span><input type="text" id="i-cogn" maxlength="40" placeholder="es. Bianchi"></label>
+        <div class="f"><span>&nbsp;</span><button class="btn primary" id="i-go">Crea utente</button></div></div>
+      <p class="hint" id="i-prev"></p><p class="err" id="i-err"></p>
+      <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:13px">Link dell'app nei messaggi</summary>
+        <div class="row2" style="margin-top:10px;align-items:end"><label class="f"><span>Link (di base l'app per telefono, tablet e PC)</span><input type="text" id="i-link" placeholder="https://…" value="${esc(r.app_link || "")}"></label>
+          <div class="f"><span>&nbsp;</span><button class="btn" id="i-link-save">Salva link</button></div></div></details></div>
+    <div class="card" style="margin-top:16px"><h2>Utenti</h2><div style="overflow-x:auto"><table class="users">
+      <thead><tr><th>Utente</th><th>Stanze</th><th>Stato</th><th>Ultimo accesso</th><th style="text-align:right">Azioni</th></tr></thead>
+      <tbody>${ms.map(m => `<tr class="${m.stato === "chiuso" ? "closed" : ""}">
+        <td><div class="u"><span class="av lg" style="background:${m.colore || "#5C6470"}">${esc(initials(m.nome))}</span><div><b>${esc(m.nome)}</b>${m.io ? " (tu)" : ""}<small>${esc(m.utente)}</small></div></div></td>
+        <td class="muted">${esc(m.stanze.join(", "))}</td><td>${badge(m)}</td>
+        <td class="muted">${m.ultimo_accesso ? timeAgo(m.ultimo_accesso) : "—"}</td>
+        <td><div class="acts">
+          ${m.stato === "invitato" ? `<button class="btn" data-code="${m.id}">Nuovo codice di attivazione</button>` : ""}
+          ${m.stato === "attivo" && !m.io ? `<button class="btn" data-code="${m.id}">Codice nuova password</button>` : ""}
+          <button class="btn link" data-det="${m.id}">Dettagli</button>
+          ${m.io ? "" : m.stato === "chiuso" ? `<button class="btn" data-reopen="${m.id}">Riapri</button>` : `<button class="btn danger" data-close="${m.id}">Chiudi profilo</button>`}
+        </div></td></tr>`).join("")}</tbody></table></div></div>`;
+  const byId = id => ms.find(m => m.id === id);
+  const slug = t => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’`]/g, "").replace(/[^a-z]+/g, ".").replace(/^\.+|\.+$/g, "");
+  const prev = () => { const n = slug($("#i-nome").value), c = slug($("#i-cogn").value); $("#i-prev").innerHTML = n && c ? `Nome utente: <b>${esc(n + "." + c)}</b> (se esiste già, si aggiunge un numero)` : ""; };
+  $("#i-nome").oninput = prev; $("#i-cogn").oninput = prev;
+  $("#i-link-save").onclick = async () => { const res = await api.set_app_link($("#i-link").value); toast(res.error || "Link salvato: comparirà nei prossimi messaggi"); };
+  $("#i-go").onclick = async () => { const b = $("#i-go"); b.disabled = true;
+    const res = await api.admin_invite($("#i-nome").value, $("#i-cogn").value); b.disabled = false;
+    if (res.error) return $("#i-err").textContent = res.error;
+    toast("Invitato"); await refresh(); if (S.view === "utenti") await viewUtenti(); if (res.code) openCode(res); else if (res.error) toast(res.error); };
+  $$("[data-code]").forEach(b => b.onclick = async () => { const m = byId(b.dataset.code);
+    if (!confirm(m.stato === "attivo" ? `Creare per ${m.nome} un codice per scegliere una nuova password? La password attuale resta valida finché non la cambia.` : `Creare un nuovo codice di attivazione per ${m.nome}? Quello di prima smette di valere.`)) return;
+    const res = await api.admin_code(m.id); if (res.error) return toast(res.error); openCode(res); });
+  $$("[data-reopen]").forEach(b => b.onclick = async () => { const res = await api.admin_reopen(b.dataset.reopen); toast(res.error || "Profilo riaperto"); await refresh(); });
+  $$("[data-close]").forEach(b => b.onclick = () => openCloseMember(byId(b.dataset.close), ms));
+  $$("[data-det]").forEach(b => b.onclick = () => openMemberDetail(byId(b.dataset.det)));
+}
+
+function openCode(res) {
+  const inv = res.kind === "invito";
+  modal(`<h2>${inv ? "Utente creato" : "Codice per una nuova password"} · ${esc(res.nome)}</h2>
+    <div class="ad-meta"><div><span>Nome utente</span><b style="font-size:17px">${esc(res.utente)}</b></div>
+      <div><span>${inv ? "Codice di attivazione" : "Codice"}</span><b style="font-size:17px;letter-spacing:.08em">${esc(res.code)}</b></div></div>
+    <label class="f"><span>Messaggio da mandare a ${esc(res.nome.split(" ")[0])}</span><textarea id="im-t" rows="11" style="width:100%">${esc(res.text)}</textarea></label>
+    <p class="hint">Puoi ritoccare il testo prima di inviarlo. Il codice vale 7 giorni e si usa una volta; lo vedi solo adesso (se si perde, se ne crea uno nuovo).</p>
+    <div class="actions"><button type="button" class="btn" id="im-no">Chiudi</button><div class="grow"></div>
+      <button type="button" class="btn" id="im-copy">Copia</button><button type="button" class="btn primary" id="im-wa">Invia su WhatsApp</button></div>`);
+  $("#mform").style.width = "600px";
+  $("#im-no").onclick = closeModal;
+  $("#im-copy").onclick = async () => { try { await navigator.clipboard.writeText($("#im-t").value); } catch (e) { $("#im-t").select(); document.execCommand("copy"); } toast("Messaggio copiato"); };
+  $("#im-wa").onclick = async () => { const r = await api.open_whatsapp($("#im-t").value); toast(r.error || "Si apre WhatsApp: scegli la persona e invia"); };
+}
+
+function openCloseMember(m, ms) {
+  const others = ms.filter(x => x.stato === "attivo" && x.id !== m.id);
+  modal(`<h2>Chiudi il profilo di ${esc(m.nome)}</h2>
+    <ul class="help-body"><li>Perde subito l'accesso ai dati, su tutti i dispositivi.</li>
+      <li>${m.aperte ? `Le sue <b>${m.aperte}</b> cose aperte (attività e follow-up) passano a chi scegli qui sotto.` : "Non ha attività aperte."}</li>
+      <li>Commenti e lavoro svolto restano nello storico.</li><li>Puoi riaprire il profilo in seguito.</li></ul>
+    ${m.aperte ? `<label class="f"><span>Riassegna le sue cose a</span><select id="cl-to"><option value="">Nessuno (restano senza responsabile)</option>${others.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join("")}</select></label>` : ""}
+    <p class="err" id="cl-err"></p>
+    <div class="actions"><div class="grow"></div><button type="button" class="btn" id="cl-no">Annulla</button><button class="btn danger">Chiudi il profilo</button></div>`);
+  $("#cl-no").onclick = closeModal;
+  $("#mform").onsubmit = async e => { e.preventDefault();
+    const res = await api.admin_close(m.id, $("#cl-to") ? $("#cl-to").value : null);
+    if (res.error) return $("#cl-err").textContent = res.error;
+    closeModal(); toast(`Profilo di ${m.nome} chiuso`); await refresh(); };
+}
+
+function openMemberDetail(m) {
+  modal(`<h2>${esc(m.nome)}</h2><p class="hint">Nome utente <b>${esc(m.utente)}</b> · invitato il ${new Date(m.invitato_il).toLocaleDateString("it-IT")}</p>
+    <div class="row2"><label class="f"><span>Nome</span><input type="text" id="md-n" value="${esc(m.nome)}" maxlength="60"></label>
+      <div class="f"><span>&nbsp;</span><button type="button" class="btn" id="md-save">Rinomina</button></div></div>
+    <div class="ad-sec">Stanze</div><p style="margin:0">${esc(m.stanze.join(", "))}</p>
+    <div class="ad-sec">Registro</div>
+    ${m.registro.length ? `<ul class="reglog">${m.registro.map(x => `<li>${new Date(x.creato_il).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${esc(x.azione)}${x.fatto_da ? " (" + esc(x.fatto_da) + ")" : ""}</li>`).join("")}</ul>` : `<p class="hint">Nessuna azione registrata.</p>`}
+    <div class="actions"><div class="grow"></div><button type="button" class="btn primary" id="md-ok">Chiudi</button></div>`);
+  $("#md-ok").onclick = closeModal;
+  $("#md-save").onclick = async () => { const r = await api.admin_rename(m.id, $("#md-n").value); if (r.error) return toast(r.error); closeModal(); toast("Nome aggiornato"); await refresh(); };
+}
+
+function pageEnter() { }
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeModal();
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n" && S.data && !$("#overlay") && openRooms().length) { e.preventDefault(); openActivityForm(null, {}); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "r" && S.data) { e.preventDefault(); syncNow(); }
+});
+
+/* ==========================================================================
+   Avvio
+   ========================================================================== */
+let polling = false;
+async function enterApp() {
+  renderShell(); await refresh();
+  if (polling) return; polling = true;
+  // aggiorna periodicamente lo stato e i dati arrivati dagli altri dispositivi
+  let lastSync = S.status.last_sync;
+  setInterval(async () => {
+    if (!S.data || $("#overlay")) return;
+    const st = await api.status();
+    if (!st.logged_in) return refresh();
+    S.status = st; renderStatus();
+    if (st.last_sync !== lastSync) {
+      lastSync = st.last_sync;
+      const active = document.activeElement;
+      if (!active || !["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) refresh();
+    }
+  }, 5000);
+}
+let started = false;
+async function start() {
+  if (started) return; started = true;
+  api = bridge();
+  S.status = await api.status();
+  applyTheme();
+  if (!S.status.configured) return renderSetup();
+  if (!S.status.logged_in) return renderLogin(S.status.closed ? "Il tuo profilo è stato chiuso dall'amministratore." : "", S.status.utente);
+  await enterApp();
+}
+
+window.addEventListener("pywebviewready", start);
+if (location.protocol.startsWith("http")) setTimeout(() => { if (!window.pywebview) start(); }, 300);

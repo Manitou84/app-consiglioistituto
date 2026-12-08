@@ -1,0 +1,517 @@
+/* ==========================================================================
+   Consiglio d'Istituto — web app (iPhone, Android, tablet, PC)
+   Motore dati: stesse funzioni e stesse regole del programma per Mac (api.py, sync.py),
+   così l'interfaccia (app.js) è la stessa.
+     * i dati restano nel telefono e si usano anche offline
+     * ogni modifica alza version e updated_at e va in coda per l'invio
+     * vince la modifica più recente; si scarica solo ciò che le regole di Supabase lasciano vedere
+     * le operazioni dell'amministratore sono funzioni del database (uguali al Mac)
+   ========================================================================== */
+"use strict";
+
+(function () {
+  const USER_DOMAIN = "utenti.cdi-app.it";
+  const STORE_KEY = "cdi-web-v1";
+  const SYNC_COLS = ["version", "updated_at", "updated_by", "deleted_at"];
+  const TABLES = {
+    stanze: ["id", "nome", "colore", "descrizione", "generale", "archiviata", "ordine", ...SYNC_COLS],
+    stanza_membri: ["id", "stanza_id", "membro_id", ...SYNC_COLS],
+    attivita: ["id", "stanza_id", "tipo", "titolo", "descrizione", "giorno", "ora", "stato", "assegnata_a", "creata_da", "completata_il", ...SYNC_COLS],
+    followup: ["id", "attivita_id", "stanza_id", "testo", "assegnato_a", "scadenza", "fatto", "ordine", ...SYNC_COLS],
+    commenti: ["id", "attivita_id", "stanza_id", "autore", "testo", "creato_il", ...SYNC_COLS],
+  };
+  const FULL_PULL = ["stanze", "stanza_membri"];
+  const ADMIN_ONLY = ["stanze", "stanza_membri"];
+  const ROOM_TABLES = ["attivita", "followup", "commenti"];
+  const BOOL_COLS = ["generale", "archiviata", "fatto"];
+  const MEMBRI_COLS = ["id", "email", "nome", "ruolo", "stato", "user_id", "colore", "invitato_il", "ultimo_accesso"];
+  const TIPI = ["attivita", "riunione", "scadenza"], STATI = ["da_fare", "in_corso", "fatto"];
+  const ROOM_COLORS = ["#2457C5", "#C2570C", "#1E7A46", "#7A4FB8", "#B4235A", "#0E7C86", "#8A6D0B", "#5C6470"];
+  const COLOR_RE = /^#[0-9A-Fa-f]{3,8}$/;
+  const COMMON = new Set(["password", "password1", "password123", "1234567890", "0123456789", "qwertyuiop", "asdfghjkl",
+    "consiglio", "consiglioistituto", "scuola", "scuola123", "ciaociao", "iloveyou", "1111111111"]);
+
+  /* ---------- archivio nel telefono ---------- */
+  const empty = () => ({ session: null, me: null, closed: false, members: [], t: Object.fromEntries(Object.keys(TABLES).map(k => [k, {}])),
+    cursors: {}, roomsSeen: [], lastSync: null, appLink: null });
+  let DB;
+  try { DB = JSON.parse(localStorage.getItem(STORE_KEY)) || empty(); } catch (e) { DB = empty(); }
+  for (const k of Object.keys(TABLES)) DB.t[k] = DB.t[k] || {};
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(DB)); } catch (e) { console.warn(e); } };
+  const live = t => Object.values(DB.t[t]).filter(r => !r.deleted_at);
+  let syncing = false, syncError = null, kickTimer = null;
+
+  /* ---------- utilità ---------- */
+  const nowIso = () => new Date().toISOString().replace("Z", "+00:00");
+  const uuid = () => crypto.randomUUID();
+  const pad = n => String(n).padStart(2, "0");
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const ts = s => s ? Date.parse(String(s).replace(" ", "T")) : 0;
+  const clean = (v, n = 2000) => { v = String(v ?? "").trim(); return v ? v.slice(0, n) : null; };
+  const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "").slice(0, 10)) ? String(v).slice(0, 10) : null;
+  const toEmail = u => { u = String(u || "").trim().toLowerCase(); return u.includes("@") ? u : (u ? u + "@" + USER_DOMAIN : ""); };
+  const toUser = e => { e = String(e || "").toLowerCase(); return e.endsWith("@" + USER_DOMAIN) ? e.slice(0, -USER_DOMAIN.length - 1) : e; };
+  const codeOnly = c => String(c || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const cleanVal = (col, v) => {
+    if (col === "colore" && v != null && !COLOR_RE.test(String(v))) return "#7A7F87";
+    if (BOOL_COLS.includes(col) && v != null) return v ? 1 : 0;
+    return v;
+  };
+  function weakPassword(p, email) {
+    p = p || ""; if (p.length < 10) return "La password deve avere almeno 10 caratteri";
+    const low = p.toLowerCase();
+    if (new Set(low).size < 4 || COMMON.has(low) || COMMON.has(low.replace(/[0-9!.]+$/, ""))) return "Questa password è troppo facile da indovinare: usa una frase o mescola parole e numeri";
+    for (const part of String(email || "").split("@")[0].split(".")) if (part.length >= 3 && low.includes(part)) return "La password non deve contenere il tuo nome o cognome";
+    return null;
+  }
+
+  /* ---------- Supabase ---------- */
+  class Offline extends Error { }
+  class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+  async function req(method, path, { body, token, params, prefer } = {}) {
+    let url = CONFIG.supabaseUrl + path;
+    if (params) url += (url.includes("?") ? "&" : "?") + new URLSearchParams(params).toString();
+    const headers = { apikey: CONFIG.supabaseKey, "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    if (prefer) headers.Prefer = prefer;
+    let r;
+    try { r = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, cache: "no-store" }); }
+    catch (e) { throw new Offline(String(e)); }
+    const txt = await r.text();
+    let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) { }
+    if (!r.ok) throw new ApiError(r.status, (j && (j.error_description || j.msg || j.message)) || txt || ("Errore " + r.status));
+    return j;
+  }
+  const rpc = (name, args, token) => req("POST", "/rest/v1/rpc/" + name, { body: args || {}, token });
+  const select = (table, params, token) => req("GET", "/rest/v1/" + table, { params, token });
+  const upsert = (table, rows, token) => req("POST", "/rest/v1/" + table + "?on_conflict=id", { body: rows, token, prefer: "resolution=merge-duplicates,return=minimal" });
+  const update = (table, params, body, token) => req("PATCH", "/rest/v1/" + table, { params, body, token, prefer: "return=minimal" });
+
+  function friendlyAuth(msg) {
+    const m = String(msg || "").toLowerCase();
+    if (m.includes("database error saving new user") || m.includes("codice di invito") || m.includes("non invitata"))
+      return "Nome utente o codice di attivazione non validi (il codice scade dopo 7 giorni): controlla, o chiedine uno nuovo all'amministratore";
+    if (m.includes("already registered") || m.includes("already exists")) return "Questo nome utente ha già un account: usa Accedi (o «Password dimenticata?»)";
+    if (m.includes("rate limit") || m.includes("too many")) return "Troppe richieste ravvicinate: aspetta un minuto e riprova";
+    if (m.includes("weak") || m.includes("password should be")) return "Password troppo debole: usa almeno 10 caratteri, meglio una frase";
+    return msg;
+  }
+
+  /* ---------- sessione ---------- */
+  function saveSession(s) { s.expires_local = Date.now() + (Number(s.expires_in || 3600) - 120) * 1000; DB.session = s; save(); }
+  async function token() {
+    if (!DB.session) throw new ApiError(401, "Non sei collegato");
+    if (Date.now() >= (DB.session.expires_local || 0)) {
+      try { saveSession(await req("POST", "/auth/v1/token?grant_type=refresh_token", { body: { refresh_token: DB.session.refresh_token } })); }
+      catch (e) { if (e instanceof Offline) throw e; throw new ApiError(401, "Sessione scaduta: esci e accedi di nuovo"); }
+    }
+    return DB.session.access_token;
+  }
+  const me = () => DB.me && DB.me.membro_id;
+  const isAdmin = () => !!(DB.me && DB.me.ruolo === "admin");
+  const who = () => (DB.me && (DB.me.nome || DB.me.email)) || "Telefono";
+
+  function wipe() { DB.t = Object.fromEntries(Object.keys(TABLES).map(k => [k, {}])); DB.members = []; DB.cursors = {}; DB.roomsSeen = []; }
+
+  async function finishLogin(s, email) {
+    let m;
+    try { m = await rpc("collega_membro", {}, s.access_token); }
+    catch (e) { return { error: e instanceof Offline ? "Nessuna connessione a internet" : e.message }; }
+    if (!m) return { error: "Questo nome utente non fa parte del gruppo: chiedi all'amministratore di invitarti" };
+    if (m.stato === "chiuso") return { error: "Il tuo profilo è stato chiuso dall'amministratore" };
+    if (DB.me && DB.me.membro_id && DB.me.membro_id !== m.id) wipe();
+    saveSession(s);
+    DB.me = { membro_id: m.id, nome: m.nome, ruolo: m.ruolo, email };
+    DB.closed = false; save();
+    await syncSafely();
+    return status();
+  }
+
+  /* ---------- sincronizzazione ---------- */
+  async function syncSafely() {
+    if (syncing || !DB.session) return;
+    syncing = true;
+    try { await doSync(); syncError = null; DB.lastSync = nowIso(); }
+    catch (e) {
+      if (e instanceof Offline) syncError = "offline";
+      else {
+        let msg = e.message || String(e);
+        if (/does not exist|Could not find|schema cache/.test(msg)) msg = "Il database Supabase non è pronto: l'amministratore deve eseguire gli aggiornamenti SQL";
+        else if (/permission denied/.test(msg)) msg = "Supabase non dà i permessi sulle tabelle: l'amministratore deve eseguire supabase_aggiornamento_2.sql";
+        syncError = msg;
+      }
+    } finally { syncing = false; save(); }
+  }
+  function kick() { clearTimeout(kickTimer); kickTimer = setTimeout(syncSafely, 400); }
+
+  async function doSync() {
+    const tk = await token();
+    if (!(await refreshMembers(tk))) return;
+    const before = new Set(DB.roomsSeen || []);
+    for (const t of FULL_PULL) await pullFull(t, tk);
+    const now = new Set(Object.keys(DB.t.stanze));
+    if ([...now].some(id => !before.has(id))) for (const t of ROOM_TABLES) delete DB.cursors[t];
+    DB.roomsSeen = [...now];
+    for (const t of ROOM_TABLES) await pull(t, tk);
+    for (const t of ROOM_TABLES) for (const [id, r] of Object.entries(DB.t[t])) if (!now.has(r.stanza_id) && !r.dirty) delete DB.t[t][id];
+    for (const t of Object.keys(TABLES)) { if (ADMIN_ONLY.includes(t) && !isAdmin()) continue; await push(t, tk); }
+  }
+  async function refreshMembers(tk) {
+    const rows = await select("membri", { select: MEMBRI_COLS.join(","), order: "nome.asc" }, tk);
+    const uid = DB.session && DB.session.user && DB.session.user.id;
+    const mine = rows.find(r => r.user_id === uid);
+    if (!mine || mine.stato === "chiuso") { wipe(); DB.closed = true; DB.session = null; save(); return false; }
+    DB.members = rows.map(r => Object.fromEntries(MEMBRI_COLS.map(c => [c, cleanVal(c, r[c])])));
+    DB.me = Object.assign(DB.me || {}, { membro_id: mine.id, nome: mine.nome, ruolo: mine.ruolo });
+    return true;
+  }
+  function merge(table, r) {
+    const cols = TABLES[table], local = DB.t[table][r.id];
+    if (local && local.dirty && ts(local.updated_at) >= ts(r.updated_at)) return;
+    DB.t[table][r.id] = Object.fromEntries(cols.map(c => [c, cleanVal(c, r[c])]));
+  }
+  async function pullFull(table, tk) {
+    const rows = await select(table, { select: TABLES[table].join(","), limit: "5000" }, tk);
+    const seen = new Set();
+    for (const r of rows) { seen.add(r.id); merge(table, r); }
+    for (const [id, r] of Object.entries(DB.t[table])) if (!seen.has(id) && !r.dirty) delete DB.t[table][id];
+  }
+  async function pull(table, tk) {
+    let cursor = DB.cursors[table], first = true;
+    for (;;) {
+      const params = { select: [...TABLES[table], "synced_at"].join(","), order: "synced_at.asc", limit: "1000" };
+      if (cursor) { let since = ts(cursor); if (first) since -= 10000; params.synced_at = "gt." + new Date(since).toISOString(); }
+      first = false;
+      const rows = await select(table, params, tk);
+      if (!rows.length) break;
+      for (const r of rows) merge(table, r);
+      cursor = rows[rows.length - 1].synced_at;
+      if (rows.length < 1000) break;
+    }
+    if (cursor) DB.cursors[table] = cursor;
+  }
+  async function push(table, tk) {
+    const cols = TABLES[table];
+    const dirty = Object.values(DB.t[table]).filter(r => r.dirty);
+    for (let i = 0; i < dirty.length; i += 500) {
+      const chunk = dirty.slice(i, i + 500).map(r => Object.fromEntries(cols.map(c => [c, BOOL_COLS.includes(c) ? !!r[c] : (r[c] ?? null)])));
+      await upsert(table, chunk, tk);
+      for (const r of chunk) { const l = DB.t[table][r.id]; if (l && l.updated_at === r.updated_at) delete l.dirty; }
+      save();
+    }
+  }
+  const pending = () => Object.keys(TABLES).reduce((n, t) => n + Object.values(DB.t[t]).filter(r => r.dirty).length, 0);
+
+  function write(table, data) {
+    const cur = DB.t[table][data.id];
+    const row = Object.assign({}, cur || {}, data);
+    row.version = cur ? (cur.version || 0) + 1 : 1;
+    row.updated_at = nowIso(); row.updated_by = who(); row.dirty = 1;
+    DB.t[table][data.id] = row;
+  }
+  const guard = () => DB.session ? null : { error: "Non sei collegato" };
+  const roomOk = id => { const r = DB.t.stanze[id]; return r && !r.deleted_at && !r.archiviata; };
+
+  /* ---------- messaggi per WhatsApp (uguali al Mac) ---------- */
+  function appLink() { return DB.appLink || (location.origin + location.pathname.replace(/index\.html$/, "")); }
+  function message(kind, nome, utente, code) {
+    const first = String(nome || "").split(" ")[0], link = appLink();
+    if (kind === "invito") return [
+      `Ciao ${first}! 👋`,
+      "Ti ho aggiunto all'app del nostro gruppo di lavoro del Consiglio d'Istituto: calendario, cose da fare e commenti, tutto in un posto solo.",
+      "", "Per entrare la prima volta:",
+      `1️⃣ apri l'app: ${link}`,
+      "2️⃣ tocca «Primo accesso»",
+      `3️⃣ nome utente: ${utente}`,
+      `4️⃣ codice di attivazione: ${code}`,
+      "5️⃣ scegli la tua password 🔒 (la conosci solo tu, nemmeno io posso vederla)",
+      "", "Il codice vale 7 giorni. Per qualsiasi cosa scrivimi pure. A presto! 😊"].join("\n");
+    return [
+      `Ciao ${first}! 🔑`,
+      `Ecco il codice per scegliere una nuova password nell'app del Consiglio d'Istituto (${link}):`,
+      "", `• nome utente: ${utente}`, `• codice: ${code}`, "",
+      "Apri l'app, tocca «Password dimenticata?», scrivi nome utente e codice e scegli la nuova password: la conoscerai solo tu. Il codice vale 7 giorni. A presto! 😊"].join("\n");
+  }
+  const dbError = e => (e.status === 404 || /Could not find the function/.test(e.message))
+    ? { error: "Il database va aggiornato: l'amministratore deve eseguire supabase_aggiornamento_3.sql" } : { error: e.message };
+  const net = e => e instanceof Offline ? { error: "Serve la connessione a internet" } : null;
+
+  /* ---------- stato ---------- */
+  function status() {
+    return {
+      configured: true, web: true, logged_in: !!DB.session, closed: !!DB.closed,
+      email: DB.me && DB.me.email, utente: toUser(DB.me && DB.me.email), membro_id: me(), nome: DB.me && DB.me.nome,
+      ruolo: DB.me && DB.me.ruolo, is_admin: isAdmin(), last_sync: DB.lastSync, pending: DB.session ? pending() : 0,
+      syncing, error: syncError, supabase_url: CONFIG.supabaseUrl,
+    };
+  }
+
+  /* ==========================================================================
+     API per l'interfaccia (stessi nomi del programma per Mac)
+     ========================================================================== */
+  const API = {
+    status: async () => status(),
+
+    async load() {
+      const st = status();
+      if (!st.logged_in) return { status: st };
+      const members = DB.members.map(m => ({ id: m.id, nome: m.nome, email: m.email, ruolo: m.ruolo, stato: m.stato, colore: m.colore, utente: toUser(m.email) }))
+        .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "it"));
+      const active = members.filter(m => m.stato === "attivo").map(m => m.id);
+      const links = live("stanza_membri");
+      const rooms = live("stanze").map(r => {
+        const ids = links.filter(l => l.stanza_id === r.id).map(l => l.membro_id);
+        return { id: r.id, nome: r.nome, colore: r.colore, descrizione: r.descrizione, generale: r.generale, archiviata: r.archiviata, ordine: r.ordine,
+          membri: r.generale ? active : ids, mia: !!(r.generale || ids.includes(me())) };
+      }).sort((a, b) => (b.generale - a.generale) || (a.archiviata - b.archiviata) || ((a.ordine || 0) - (b.ordine || 0)) || a.nome.localeCompare(b.nome, "it"));
+      const nComm = {}; for (const c of live("commenti")) nComm[c.attivita_id] = (nComm[c.attivita_id] || 0) + 1;
+      const activities = live("attivita").map(a => { const x = Object.assign({}, a); delete x.dirty; x.n_comm = nComm[a.id] || 0; return x; })
+        .sort((a, b) => (a.giorno ? 0 : 1) - (b.giorno ? 0 : 1) || String(a.giorno || "").localeCompare(String(b.giorno || "")) || String(a.ora || "").localeCompare(String(b.ora || "")));
+      const followups = live("followup").map(f => ({ id: f.id, attivita_id: f.attivita_id, stanza_id: f.stanza_id, testo: f.testo, assegnato_a: f.assegnato_a,
+        scadenza: f.scadenza, fatto: f.fatto, ordine: f.ordine, updated_at: f.updated_at })).sort((a, b) => (a.ordine || 0) - (b.ordine || 0));
+      return { status: st, me: me(), members, rooms, activities, followups, today: today() };
+    },
+
+    async login(user, password) {
+      const email = toEmail(user);
+      if (!email || !password) return { error: "Inserisci nome utente e password" };
+      let s;
+      try { s = await req("POST", "/auth/v1/token?grant_type=password", { body: { email, password } }); }
+      catch (e) { if (e instanceof Offline) return { error: "Nessuna connessione a internet" };
+        return { error: [400, 401].includes(e.status) ? "Nome utente o password non corretti" : e.message }; }
+      return finishLogin(s, email);
+    },
+
+    async signup(user, password, code) {
+      const email = toEmail(user); code = codeOnly(code);
+      if (!email || !password) return { error: "Inserisci nome utente e password" };
+      if (code.length !== 8) return { error: "Scrivi il codice di attivazione (8 caratteri, es. K7P2-M9QX) che ti ha mandato l'amministratore" };
+      const weak = weakPassword(password, email); if (weak) return { error: weak };
+      let res;
+      try { res = await rpc("verifica_attivazione", { e: email, codice: code }); }
+      catch (e) { return net(e) || dbError(e); }
+      const msgs = { utente: "Questo nome utente non è stato invitato: controlla come è scritto (nome.cognome) o chiedi all'amministratore",
+        scaduto: "Il codice è scaduto o non c'è più: chiedine uno nuovo all'amministratore",
+        sbagliato: "Codice di attivazione sbagliato: controlla e riprova (dopo 5 tentativi viene annullato)",
+        bloccato: "Troppi tentativi sbagliati: il codice è stato annullato, chiedine uno nuovo all'amministratore" };
+      if (res !== "ok") return { error: msgs[res] || "Codice non valido" };
+      let r;
+      try { r = await req("POST", "/auth/v1/signup", { body: { email, password, data: { codice: code } } }); }
+      catch (e) { return net(e) || { error: friendlyAuth(e.message) }; }
+      if (r && r.access_token) return finishLogin(r, email);
+      return { ok: true, confirm_email: true };
+    },
+
+    async reset_with_admin_code(user, code, password) {
+      const email = toEmail(user); code = codeOnly(code);
+      if (code.length !== 8) return { error: "Scrivi il codice (8 caratteri) che ti ha mandato l'amministratore" };
+      const weak = weakPassword(password, email); if (weak) return { error: weak };
+      let ok;
+      try { ok = await rpc("reimposta_password", { e: email, codice: code, nuova: password }); }
+      catch (e) { return net(e) || dbError(e); }
+      if (!ok) return { error: "Nome utente o codice non validi. Il codice scade dopo 7 giorni, si usa una volta e dopo 5 tentativi sbagliati viene annullato: se serve chiedine uno nuovo" };
+      return API.login(email, password);
+    },
+
+    async logout(force) {
+      const n = pending();
+      if (n && !force) return { confirm: n };
+      wipe(); const keepUser = DB.me && DB.me.email;
+      DB.session = null; DB.me = keepUser ? { email: keepUser } : null; DB.lastSync = null; save();
+      return { ok: true };
+    },
+
+    async change_password(p) {
+      const weak = weakPassword(p, DB.me && DB.me.email); if (weak) return { error: weak };
+      try { await req("PUT", "/auth/v1/user", { body: { password: p }, token: await token() }); }
+      catch (e) { if (e instanceof Offline) return { error: "Serve la connessione a internet per cambiare password" };
+        return { error: /different from the old/.test(e.message) ? "La nuova password deve essere diversa da quella attuale" : friendlyAuth(e.message) }; }
+      return { ok: true };
+    },
+
+    async sync_now() { await syncSafely(); return status(); },
+
+    /* ---------- attività ---------- */
+    async save_activity(d) {
+      const g = guard(); if (g) return g;
+      const titolo = clean(d.titolo, 200); if (!titolo) return { error: "Scrivi un titolo" };
+      const tipo = TIPI.includes(d.tipo) ? d.tipo : "attivita", stato = STATI.includes(d.stato) ? d.stato : "da_fare";
+      const giorno = validDay(d.giorno);
+      if (tipo !== "attivita" && !giorno) return { error: "Scegli il giorno" };
+      if (!roomOk(d.stanza_id)) return { error: "Scegli una stanza" };
+      const old = d.id ? DB.t.attivita[d.id] : null, id = d.id || uuid();
+      const row = { id, stanza_id: d.stanza_id, tipo, titolo, descrizione: clean(d.descrizione, 4000), giorno,
+        ora: tipo === "riunione" ? clean(d.ora, 5) : null, stato, assegnata_a: d.assegnata_a || null,
+        creata_da: old ? old.creata_da : me(),
+        completata_il: stato === "fatto" ? (old && old.stato === "fatto" ? old.completata_il : today()) : null };
+      if (old && old.stanza_id !== row.stanza_id)
+        for (const t of ["followup", "commenti"]) for (const r of Object.values(DB.t[t])) if (r.attivita_id === id) write(t, { id: r.id, stanza_id: row.stanza_id });
+      write("attivita", row); save(); kick();
+      return { ok: true, id };
+    },
+    async set_activity_state(id, stato) {
+      const g = guard(); if (g) return g;
+      if (!STATI.includes(stato)) return { error: "Stato sconosciuto" };
+      const a = DB.t.attivita[id]; if (!a || a.deleted_at || !roomOk(a.stanza_id)) return { error: "Attività non trovata" };
+      write("attivita", { id, stato, completata_il: stato === "fatto" ? today() : null }); save(); kick();
+      return { ok: true };
+    },
+    async delete_activity(id) {
+      const g = guard(); if (g) return g;
+      const a = DB.t.attivita[id]; if (!a) return { error: "Attività non trovata" };
+      if (a.creata_da && a.creata_da !== me() && !isAdmin()) return { error: "La può eliminare solo chi l'ha creata (o l'amministratore)" };
+      const t = nowIso();
+      write("attivita", { id, deleted_at: t });
+      for (const tb of ["followup", "commenti"]) for (const r of live(tb)) if (r.attivita_id === id) write(tb, { id: r.id, deleted_at: t });
+      save(); kick(); return { ok: true };
+    },
+
+    /* ---------- follow-up ---------- */
+    async save_followup(d) {
+      const g = guard(); if (g) return g;
+      const testo = clean(d.testo, 300); if (!testo) return { error: "Scrivi cosa c'è da fare" };
+      const a = DB.t.attivita[d.attivita_id]; if (!a || a.deleted_at || !roomOk(a.stanza_id)) return { error: "Attività non trovata" };
+      const old = d.id ? DB.t.followup[d.id] : null;
+      const n = Object.values(DB.t.followup).filter(f => f.attivita_id === d.attivita_id).length;
+      write("followup", { id: d.id || uuid(), attivita_id: d.attivita_id, stanza_id: a.stanza_id, testo, assegnato_a: d.assegnato_a || null,
+        scadenza: validDay(d.scadenza), fatto: ("fatto" in d ? d.fatto : old && old.fatto) ? 1 : 0, ordine: old ? old.ordine : n });
+      save(); kick(); return { ok: true };
+    },
+    async toggle_followup(id) {
+      const g = guard(); if (g) return g;
+      const f = DB.t.followup[id]; if (!f || f.deleted_at || !roomOk(f.stanza_id)) return { error: "Follow-up non trovato" };
+      write("followup", { id, fatto: f.fatto ? 0 : 1 }); save(); kick(); return { ok: true };
+    },
+    async delete_followup(id) {
+      const g = guard(); if (g) return g;
+      write("followup", { id, deleted_at: nowIso() }); save(); kick(); return { ok: true };
+    },
+
+    /* ---------- commenti ---------- */
+    async comments(actId) {
+      const names = Object.fromEntries(DB.members.map(m => [m.id, m.nome]));
+      return live("commenti").filter(c => c.attivita_id === actId).sort((a, b) => ts(a.creato_il) - ts(b.creato_il))
+        .map(c => ({ id: c.id, autore: c.autore, testo: c.testo, creato_il: c.creato_il, nome: names[c.autore] || null }));
+    },
+    async add_comment(actId, testo) {
+      const g = guard(); if (g) return g;
+      testo = clean(testo, 3000); if (!testo) return { error: "Scrivi il commento" };
+      const a = DB.t.attivita[actId]; if (!a || a.deleted_at || !roomOk(a.stanza_id)) return { error: "Attività non trovata" };
+      write("commenti", { id: uuid(), attivita_id: actId, stanza_id: a.stanza_id, autore: me(), testo, creato_il: nowIso() });
+      save(); kick(); return { ok: true };
+    },
+    async delete_comment(id) {
+      const g = guard(); if (g) return g;
+      const c = DB.t.commenti[id]; if (!c) return { error: "Commento non trovato" };
+      if (c.autore !== me() && !isAdmin()) return { error: "Puoi eliminare solo i tuoi commenti" };
+      write("commenti", { id, deleted_at: nowIso() }); save(); kick(); return { ok: true };
+    },
+
+    /* ---------- stanze (solo amministratore) ---------- */
+    async save_room(d) {
+      const g = guard(); if (g) return g;
+      if (!isAdmin()) return { error: "Le stanze le gestisce l'amministratore" };
+      const nome = clean(d.nome, 60); if (!nome) return { error: "Dai un nome alla stanza" };
+      const id = d.id || uuid(), old = DB.t.stanze[id], n = Object.keys(DB.t.stanze).length;
+      const colore = ROOM_COLORS.includes(d.colore) ? d.colore : (old ? old.colore : ROOM_COLORS[n % ROOM_COLORS.length]);
+      write("stanze", { id, nome, colore, descrizione: clean(d.descrizione, 500), generale: old ? old.generale : 0, archiviata: old ? old.archiviata : 0, ordine: old ? old.ordine : n });
+      if (!(old && old.generale)) {
+        const want = new Set(d.membri || []); if (me()) want.add(me());
+        const have = {}; for (const r of Object.values(DB.t.stanza_membri)) if (r.stanza_id === id) have[r.membro_id] = r;
+        for (const mid of want) { const r = have[mid];
+          if (!r) write("stanza_membri", { id: uuid(), stanza_id: id, membro_id: mid });
+          else if (r.deleted_at) write("stanza_membri", { id: r.id, deleted_at: null }); }
+        for (const [mid, r] of Object.entries(have)) if (!want.has(mid) && !r.deleted_at) write("stanza_membri", { id: r.id, deleted_at: nowIso() });
+      }
+      save(); kick(); return { ok: true, id };
+    },
+    async archive_room(id, archived) {
+      const g = guard(); if (g) return g;
+      if (!isAdmin()) return { error: "Le stanze le gestisce l'amministratore" };
+      const r = DB.t.stanze[id]; if (!r) return { error: "Stanza non trovata" };
+      if (r.generale) return { error: "La stanza Generale non si archivia" };
+      write("stanze", { id, archiviata: archived ? 1 : 0 }); save(); kick(); return { ok: true };
+    },
+
+    /* ---------- pannello utenti (solo amministratore) ---------- */
+    async admin_users() {
+      if (!isAdmin()) return { error: "Solo l'amministratore può gestire gli utenti" };
+      let members, log;
+      try {
+        const tk = await token();
+        members = await select("membri", { select: MEMBRI_COLS.join(","), order: "nome.asc" }, tk);
+        log = await select("registro", { select: "membro_id,azione,fatto_da,creato_il", order: "creato_il.desc", limit: "200" }, tk);
+      } catch (e) { return e instanceof Offline ? { error: "Serve la connessione a internet per gestire gli utenti" } : { error: e.message }; }
+      const rooms = Object.fromEntries(live("stanze").filter(r => !r.generale).map(r => [r.id, r.nome]));
+      const links = live("stanza_membri");
+      const open = {};
+      for (const a of live("attivita")) if (a.stato !== "fatto" && a.assegnata_a) open[a.assegnata_a] = (open[a.assegnata_a] || 0) + 1;
+      for (const f of live("followup")) if (!f.fatto && f.assegnato_a) open[f.assegnato_a] = (open[f.assegnato_a] || 0) + 1;
+      for (const m of members) {
+        m.utente = toUser(m.email);
+        m.stanze = ["Generale", ...links.filter(l => l.membro_id === m.id && rooms[l.stanza_id]).map(l => rooms[l.stanza_id]).sort()];
+        m.aperte = open[m.id] || 0; m.registro = log.filter(x => x.membro_id === m.id).slice(0, 8); m.io = m.id === me();
+      }
+      return { members, app_link: appLink() };
+    },
+    async admin_invite(nome, cognome) {
+      if (!isAdmin()) return { error: "Solo l'amministratore può invitare" };
+      if (!String(nome || "").trim() || !String(cognome || "").trim()) return { error: "Scrivi nome e cognome" };
+      let r;
+      try { r = await rpc("invita_membro", { p_nome: nome.trim().slice(0, 40), p_cognome: cognome.trim().slice(0, 40) }, await token()); }
+      catch (e) { return net(e) || dbError(e); }
+      syncSafely();
+      return { ok: true, id: r.id, kind: "invito", nome: r.nome, utente: r.utente, code: r.codice, text: message("invito", r.nome, r.utente, r.codice) };
+    },
+    async admin_code(mid) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      let m, code;
+      try {
+        const tk = await token();
+        m = (await select("membri", { select: MEMBRI_COLS.join(","), id: "eq." + mid }, tk))[0];
+        if (!m) return { error: "Utente non trovato" };
+        code = await rpc("genera_codice", { m: mid }, tk);
+      } catch (e) { return net(e) || dbError(e); }
+      const kind = m.stato === "invitato" ? "invito" : "password", u = toUser(m.email);
+      return { ok: true, id: mid, kind, nome: m.nome, utente: u, code, text: message(kind, m.nome, u, code) };
+    },
+    async set_app_link(url) {
+      url = String(url || "").trim();
+      if (url && !/^https?:\/\//.test(url)) return { error: "Il link deve iniziare con https://" };
+      DB.appLink = url || null; save(); return { ok: true };
+    },
+    async open_whatsapp(text) {
+      const url = "https://wa.me/?text=" + encodeURIComponent(text || "");
+      const w = window.open(url, "_blank", "noopener"); if (!w) location.href = url;
+      return { ok: true };
+    },
+    async admin_close(mid, to) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      if (mid === me()) return { error: "Non puoi chiudere il tuo profilo" };
+      let moved;
+      try { moved = await rpc("chiudi_profilo", { m: mid, a: to || null }, await token()); }
+      catch (e) { return net(e) || dbError(e); }
+      await syncSafely(); return { ok: true, moved: moved || 0 };
+    },
+    async admin_reopen(mid) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      try { await rpc("riapri_profilo", { m: mid }, await token()); } catch (e) { return net(e) || dbError(e); }
+      await syncSafely(); return { ok: true };
+    },
+    async admin_rename(mid, nome) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      nome = clean(nome, 60); if (!nome) return { error: "Scrivi il nome" };
+      try { await update("membri", { id: "eq." + mid }, { nome }, await token()); } catch (e) { return net(e) || { error: e.message }; }
+      await syncSafely(); return { ok: true };
+    },
+
+    async update_info() { return { version: CONFIG.version, web: true }; },
+  };
+
+  window.WEBAPI = API;
+  // sincronizza da solo: all'apertura, ogni minuto con l'app aperta, e quando si torna sull'app
+  setInterval(() => { if (document.visibilityState === "visible") syncSafely(); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncSafely(); });
+  window.addEventListener("online", syncSafely);
+  if (DB.session) syncSafely();
+})();
