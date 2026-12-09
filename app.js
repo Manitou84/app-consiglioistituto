@@ -481,13 +481,14 @@ function viewCalendario() {
     const d = new Date(start); d.setDate(start.getDate() + i);
     const iso = isoOf(d), out = d.getMonth() !== m - 1;
     const evs = acts.filter(a => a.giorno === iso);
-    cells += `<div class="cal-d${out ? " out" : ""}${iso === t ? " today" : ""}" data-day="${iso}"><span class="n">${d.getDate()}</span>
+    cells += `<div class="cal-d${out ? " out" : ""}${iso === t ? " today" : ""}${evs.length ? " has" : ""}" data-day="${iso}"><span class="n">${d.getDate()}</span>
       ${evs.slice(0, 3).map(a => { const r = roomById(a.stanza_id) || { colore: "#5C6470" };
-        return `<button type="button" class="cal-e${a.stato === "fatto" && a.tipo !== "riunione" ? " done" : ""}" data-ev="${a.id}" style="background:${r.colore}26;box-shadow:inset 3px 0 0 ${r.colore}" title="${esc(a.titolo)}">${a.ora ? esc(a.ora) + " " : ""}${esc(a.titolo)}</button>`; }).join("")}
+        return `<button type="button" class="cal-e t-${a.tipo}${a.stato === "fatto" && a.tipo !== "riunione" ? " done" : ""}" data-ev="${a.id}" style="--rc:${r.colore}" title="${esc(a.titolo)}">${a.ora ? esc(a.ora) + " " : ""}${esc(a.titolo)}</button>`; }).join("")}
       ${evs.length > 3 ? `<span class="cal-more">+${evs.length - 3} altre</span>` : ""}</div>`;
   }
   $("#view").innerHTML = `<div class="cal"><div class="cal-h">${GG.map(g => `<div>${g}</div>`).join("")}</div><div class="cal-g">${cells}</div></div>
-    <p class="hint" style="margin-top:12px">Tocca un giorno per aggiungere un'attività in quella data. ${S.room ? "" : "Stai vedendo tutte le tue stanze: scegline una nel menu a destra per filtrare."}</p>`;
+    <div class="cal-leg"><span><i class="t-riunione"></i>Riunione</span><span><i class="t-scadenza"></i>Scadenza</span><span><i class="t-attivita"></i>Attività</span><span><i class="done"></i>Fatta</span></div>
+    <p class="hint" style="margin-top:8px">Tocca un giorno per aggiungere un'attività in quella data. ${S.room ? "" : "Stai vedendo tutte le tue stanze: scegline una nel menu a destra per filtrare."}</p>`;
   $$("[data-ev]").forEach(b => b.onclick = e => { if (window.matchMedia("(max-width: 820px)").matches) return; e.stopPropagation(); const a = S.data.activities.find(x => x.id === b.dataset.ev); if (a) openActivity(a); });
   const narrow = window.matchMedia("(max-width: 820px)").matches;
   $$("[data-day]").forEach(c => c.onclick = () => {
@@ -574,7 +575,7 @@ function openActivityForm(a, preset) {
     <div class="actions">${a ? `<button type="button" class="btn danger" id="a-del">Elimina</button>` : ""}<div class="grow"></div><button type="button" class="btn" id="a-no">Annulla</button><button class="btn primary">Salva</button></div>`);
   $("#mform").style.width = "620px";
   let tipo = x.tipo, stato = x.stato;
-  let odg = parseOdg(x.odg).punti; const presenti = parseOdg(x.odg).presenti;
+  let odg = parseOdg(x.odg).punti; const presenti = parseOdg(x.odg).presenti, pdfVb = parseOdg(x.odg).pdf;
   const drawOdg = () => {
     const opts = sel => memberOptions(sel, $("#a-room").value, "Relatore");
     $("#odg-list").innerHTML = odg.map((p, i) => `<div class="odg-r" data-i="${i}"><b class="odg-n">${i + 1}</b>
@@ -627,7 +628,7 @@ function openActivityForm(a, preset) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const r = await api.save_activity({ id: a && a.id, tipo, stato, titolo: $("#a-tit").value, stanza_id: $("#a-room").value,
       assegnata_a: tipo === "riunione" ? null : $("#a-who").value, giorno: $("#a-day").value, ora: $("#a-ora").value, descrizione: $("#a-desc").value,
-      odg: tipo === "riunione" ? { punti: readOdg().filter(p => p.t.trim()), presenti } : null });
+      odg: tipo === "riunione" ? { punti: readOdg().filter(p => p.t.trim()), presenti, pdf: pdfVb } : null });
     if (r.error) return $("#a-err").textContent = r.error;
     toast("Salvato"); await refresh();
     const saved = S.data.activities.find(z => z.id === r.id); if (saved) openActivity(saved); else closeModal();
@@ -645,7 +646,7 @@ function parseOdg(v) {
   let x; try { x = typeof v === "string" ? JSON.parse(v) : v; } catch (e) { x = null; }
   if (Array.isArray(x)) x = { punti: x };
   x = x && typeof x === "object" ? x : {};
-  return { punti: (Array.isArray(x.punti) ? x.punti : []).filter(p => p && p.t), presenti: Array.isArray(x.presenti) ? x.presenti : [] };
+  return { punti: (Array.isArray(x.punti) ? x.punti : []).filter(p => p && p.t), presenti: Array.isArray(x.presenti) ? x.presenti : [], pdf: x.pdf && x.pdf.path ? x.pdf : null };
 }
 const durata = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? " " + (m % 60) + " min" : ""}` : `${m} min`;
 function endTime(ora, mins) { const mm = /^(\d{1,2}):(\d{2})/.exec(ora || ""); if (!mm || !mins) return ""; const t = (+mm[1]) * 60 + (+mm[2]) + mins; return `${pad(Math.floor(t / 60) % 24)}:${pad(t % 60)}`; }
@@ -688,8 +689,140 @@ function openVerbale(a) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const punti = o.punti.map((x, i) => ({ ...x, d: $(`.vb-d[data-i="${i}"]`).value }));
     const presenti = $$(".vb-chip input:checked").map(c => c.value);
-    const r = await api.save_minutes(a.id, { punti, presenti }); if (r.error) return $("#vb-err").textContent = r.error;
+    const r = await api.save_minutes(a.id, { punti, presenti, pdf: o.pdf }); if (r.error) return $("#vb-err").textContent = r.error;
     toast("Verbale salvato"); await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n); else closeModal(); };
+}
+
+/* ---------- convocazione del Consiglio d'Istituto: dal testo del PDF a riunioni con ordine del giorno ---------- */
+function parseConvocazione(txt) {
+  const MESI_L = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+  const T = String(txt || "").replace(/\r/g, "").replace(/[ \t]+/g, " ");
+  const lines = T.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const p2 = n => String(n).padStart(2, "0");
+  // giorno: il primo «18 dicembre 2026» del testo (le date in cifre di solito sono quelle del protocollo)
+  let giorno = "";
+  const dm = new RegExp(`(\\d{1,2})\\s*[°º]?\\s+(${MESI_L.join("|")})\\s+(\\d{4})`, "i").exec(T);
+  if (dm) giorno = `${dm[3]}-${p2(MESI_L.indexOf(dm[2].toLowerCase()) + 1)}-${p2(dm[1])}`;
+  else { const dn = /giorno\s+(?:[a-zì]+\s+)?(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/i.exec(T); if (dn) giorno = `${dn[3]}-${p2(dn[2])}-${p2(dn[1])}`; }
+  // luogo
+  let luogo = ""; const lm = /presso\s+(?:la |il |lo |l[’'] ?|i |gli |le )?([^\n]+)/i.exec(T);
+  if (lm) luogo = lm[1].split(/\s+(?:articolat[ao]|alle ore|dalle ore|con il seguente|per discutere)\b/i)[0].replace(/[,;:.]+$/, "").trim();
+  if (luogo) luogo = luogo.charAt(0).toUpperCase() + luogo.slice(1);
+  // protocollo
+  let prot = ""; const pm = /PROTOCOLLO\s*-\s*0*(\d+)\s*-\s*(\d{2}\/\d{2}\/\d{4})/i.exec(T) || /Prot(?:ocollo)?\.?\s*(?:n\.?|n°)?\s*(\d{2,})(?:\/[A-Za-z0-9.]+)?[^\n\d]{0,30}(\d{1,2}\/\d{1,2}\/\d{4})/i.exec(T);
+  if (pm) prot = `prot. ${pm[1]} del ${pm[2]}`;
+  const ore = s => { const m = /(\d{1,2})[.:,](\d{2})/.exec(s || ""); return m ? `${p2(m[1])}:${m[2]}` : ""; };
+  const STOP = /^(\d\s*[ªa°º]?\s*parte\b|cordial|distinti|saluti|il dirigente|la dirigente|il presidente|la presidente|firmato|documento firmato|si ricorda|si invita|si prega|la presente|in attesa|f\.to|pdic\d|ai sensi del codice)/i;
+  const marks = []; lines.forEach((l, i) => { if (/ordine del giorno|o\.\s?d\.\s?g\./i.test(l)) marks.push(i); });
+  const sedute = [];
+  marks.forEach((k, si) => {
+    const from = si ? marks[si - 1] + 1 : 0, head = lines.slice(from, k + 1);
+    const headTxt = head.join("\n");
+    const tl = [...head].reverse().find(l => /\bparte\b|\bseduta\b|\bsessione\b|\badunanza\b/i.test(l)) || "";
+    let titolo = ""; const tm = /(seduta|sessione|adunanza)\s+([a-zà-ù' ]+?)(?=\s*[(\-–,:]|\s+(?:dalle|alle|ore|presiedut|per|del|il|la|in|nel|giorno|con)\b|$)/i.exec(tl);
+    if (tm) titolo = (tm[1] + " " + tm[2]).trim();
+    const dalle = /dalle\s+ore\s+(\d{1,2}[.:,]\d{2})(?:\s+alle\s+ore\s+(\d{1,2}[.:,]\d{2}))?/i.exec(headTxt);
+    const alle = /\b(?:alle|ore)\s+(?:ore\s+)?(\d{1,2}[.:,]\d{2})/i.exec(headTxt);
+    const pres = /presiedut[ao]\s+(?:dal(?:la)?|da)\s+(.+?)(?=\s*\(|,|\s+con il|\s+e con|$)/im.exec(headTxt);
+    // punti
+    const punti = []; let cur = null;
+    const first = lines[k].split(/ordine del giorno|o\.\s?d\.\s?g\./i).pop().replace(/^[\s:.-]+/, "");
+    const rest = (first ? [first] : []).concat(lines.slice(k + 1, si + 1 < marks.length ? marks[si + 1] : lines.length));
+    for (const raw of rest) {
+      if (STOP.test(raw) || (si + 1 < marks.length && /\bparte\b|\bseduta\b/i.test(raw) && /ore\s+\d/i.test(raw))) break;
+      const l = raw.replace(/^[•●▪–\-*·]+\s*/, "");
+      const nm = /^(\d{1,2}|[a-z])\s*[.)°]\s*(.+)/i.exec(l);
+      if (nm && (/\d/.test(nm[1]) || nm[1].length === 1)) { cur = { t: nm[2] }; punti.push(cur); }
+      else if (/^varie(\s+ed\s+eventuali)?\b/i.test(l)) { cur = { t: "Varie ed eventuali" }; punti.push(cur); }
+      else if (cur) cur.t += (/[-–]$/.test(cur.t) && !/\s[-–]$/.test(cur.t) ? "" : " ") + l;
+      else if (punti.length === 0 && l.length > 3 && !/^(il |la |lo )?(dirigente|consiglio)/i.test(l)) { cur = { t: l }; punti.push(cur); }
+    }
+    const pulisci = s => s.replace(/\s+/g, " ").replace(/\s*[;.,]+\s*$/, "").trim();
+    const items = punti.map(p => pulisci(p.t)).map(t => t.charAt(0).toUpperCase() + t.slice(1)).filter(t => t.length > 1).map(t => t.length > 200 ? t.slice(0, 197).replace(/\s+\S*$/, "") + "…" : t);
+    if (!items.length) return;
+    sedute.push({ titolo: titolo ? titolo.charAt(0).toUpperCase() + titolo.slice(1).toLowerCase() : "", ora: ore(dalle ? dalle[1] : alle && alle[1]), fine: ore(dalle && dalle[2]), presiede: pres ? pres[1].replace(/\s+/g, " ").trim() : "", punti: items });
+  });
+  if (!sedute.length) return { giorno, luogo, prot, sedute: [] };
+  const oraGen = ore((/\b(?:alle|ore)\s+(?:ore\s+)?(\d{1,2}[.:,]\d{2})/i.exec(T) || [])[1]);
+  sedute.forEach((s, i) => { if (!s.ora) s.ora = oraGen; if (!s.titolo) s.titolo = sedute.length > 1 ? `Seduta ${i + 1}` : "Seduta"; });
+  return { giorno, luogo, prot, sedute };
+}
+
+async function importConvocazione() {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf";
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    toast("Leggo la convocazione…");
+    const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = ko; r.readAsDataURL(f); });
+    const r = await api.pdf_text(b64);
+    if (r.error) return toast(r.error);
+    const c = parseConvocazione(r.text);
+    if (!c.sedute.length) return toast("Non ho trovato l'ordine del giorno nel PDF: inserisci la riunione a mano");
+    previewConvocazione(c);
+  };
+  inp.click();
+}
+function previewConvocazione(c) {
+  const gen = (S.data.rooms || []).find(r => r.generale) || (S.data.rooms || [])[0];
+  const rooms = (S.data.rooms || []).filter(r => !r.archiviata);
+  const dup = s => S.data.activities.find(a => a.tipo === "riunione" && a.giorno === c.giorno && (a.ora || "") === s.ora);
+  const desc = s => [c.luogo, s.ora && s.fine ? `dalle ${s.ora} alle ${s.fine}` : "", s.presiede ? `presiede ${s.presiede.replace(/^(il|la)\s+/i, "")}` : "", c.prot ? `convocazione ${c.prot}` : ""].filter(Boolean).join(" · ");
+  modal(`<h2>Convocazione importata</h2>
+    <p class="hint" style="margin-top:-4px">Controlla e correggi: ${c.sedute.length > 1 ? `ho trovato <b>${c.sedute.length} sedute</b>, diventano ${c.sedute.length} riunioni` : "diventa una riunione"} con l'ordine del giorno già scritto.</p>
+    ${c.sedute.map((s, i) => { const d = dup(s); return `<div class="cv-s" data-i="${i}">
+      <label class="cv-on"><input type="checkbox" class="cv-ok"${d ? "" : " checked"}> <b>Crea questa riunione</b></label>
+      ${d ? `<p class="cv-dup">C'è già «${esc(d.titolo)}» il ${esc(shortDate(c.giorno))} alle ${esc(s.ora)}: per non doppiarla è deselezionata.</p>` : ""}
+      <label class="f"><span>Titolo</span><input type="text" class="cv-t" maxlength="200" value="${esc("Consiglio d’Istituto · " + s.titolo)}"></label>
+      <div class="row2"><label class="f"><span>Giorno</span><input type="date" class="cv-g" value="${esc(c.giorno)}"></label>
+        <label class="f"><span>Ora</span><input type="time" class="cv-o" value="${esc(s.ora)}"></label></div>
+      <label class="f"><span>Stanza</span><select class="cv-r">${rooms.map(r => `<option value="${r.id}"${gen && r.id === gen.id ? " selected" : ""}>${esc(r.nome)}</option>`).join("")}</select></label>
+      <label class="f"><span>Note (luogo, orario, chi presiede)</span><input type="text" class="cv-d" maxlength="1000" value="${esc(desc(s))}"></label>
+      <label class="f"><span>Ordine del giorno · un punto per riga</span><textarea class="cv-p" rows="${Math.min(12, s.punti.length + 1)}">${esc(s.punti.join("\n"))}</textarea></label></div>`; }).join("")}
+    <p class="err" id="cv-err"></p>
+    <div class="actions"><div class="grow"></div><button type="button" class="btn" id="cv-no">Annulla</button><button class="btn primary">Crea le riunioni</button></div>`);
+  $("#mform").style.width = "720px";
+  $("#cv-no").onclick = closeModal;
+  $("#mform").onsubmit = async e => { e.preventDefault();
+    const todo = $$(".cv-s").filter(el => $(".cv-ok", el).checked);
+    if (!todo.length) return $("#cv-err").textContent = "Seleziona almeno una riunione";
+    for (const el of todo) {
+      const punti = $(".cv-p", el).value.split("\n").map(t => t.trim()).filter(Boolean).slice(0, 30).map(t => ({ t: t.slice(0, 200), chi: null, min: 0 }));
+      const r = await api.save_activity({ tipo: "riunione", stato: "da_fare", titolo: $(".cv-t", el).value, stanza_id: $(".cv-r", el).value,
+        giorno: $(".cv-g", el).value, ora: $(".cv-o", el).value, descrizione: $(".cv-d", el).value, assegnata_a: null, odg: { punti, presenti: [] } });
+      if (r.error) return $("#cv-err").textContent = r.error;
+    }
+    closeModal(); toast(todo.length > 1 ? `${todo.length} riunioni create` : "Riunione creata"); await refresh(); if (S.view === "riunioni") viewRiunioni();
+  };
+}
+
+
+/* ---------- verbale ufficiale in PDF allegato alla riunione ---------- */
+function pdfHtml(a) {
+  const f = parseOdg(a.odg).pdf;
+  if (f) return `<div class="ad-sec">Verbale in PDF</div><div class="pdf-row"><span class="pdf-ic">PDF</span>
+    <div class="pdf-i"><b>${esc(f.nome)}</b><small>${f.data ? "caricato il " + esc(shortDate(f.data)) : ""}${f.kb ? ` · ${f.kb > 1024 ? (f.kb / 1024).toFixed(1) + " MB" : f.kb + " KB"}` : ""}</small></div>
+    <button type="button" class="btn primary" id="pdf-open">Apri</button>${isAdmin() ? `<button type="button" class="btn" id="pdf-up">Sostituisci</button><button type="button" class="btn link" id="pdf-rm">Togli</button>` : ""}</div>`;
+  return isAdmin() ? `<div class="ad-sec">Verbale in PDF</div><p class="hint" style="margin:0 0 8px">Hai il verbale ufficiale della seduta? Caricalo qui: lo potranno aprire tutti i membri della stanza.
+    <button type="button" class="btn" id="pdf-up" style="margin-left:6px">Carica il verbale (PDF)</button></p>` : "";
+}
+async function openVerbalePdf(a) {
+  const w = S.status.web ? window.open("", "_blank") : null;      // aperta subito, dal tocco: i browser bloccano le finestre aperte dopo
+  const r = await api.verbale_link(a.id);
+  if (r.error) { if (w) w.close(); return toast(r.error); }
+  if (w) w.location.href = r.url; else if (!r.opened) window.open(r.url, "_blank");
+}
+function uploadVerbalePdf(a) {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf";
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    if (f.size > 20 * 1024 * 1024) return toast("Il PDF è troppo grande (massimo 20 MB)");
+    toast("Carico il verbale…");
+    const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = ko; r.readAsDataURL(f); });
+    const r = await api.verbale_upload(a.id, b64, f.name);
+    if (r.error) return toast(r.error);
+    toast("Verbale caricato"); await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n);
+  };
+  inp.click();
 }
 
 /* ---------- archivio delle riunioni ---------- */
@@ -702,11 +835,13 @@ function viewRiunioni() {
   const card = a => { const o = parseOdg(a.odg), d = a.giorno ? new Date(a.giorno + "T12:00:00") : null, vb = hasVerbale(a), isPast = (a.giorno || "") < t;
     return `<button type="button" class="rn" data-open="${a.id}"><div class="rn-d">${d ? `<b>${d.getDate()}</b><span>${MESI_BREVI[d.getMonth()]} ${d.getFullYear()}</span>` : "<b>—</b>"}</div>
       <div class="rn-b"><b>${esc(a.titolo)}</b><span>${rtag(a.stanza_id)}${a.ora ? `<span>${esc(a.ora)}</span>` : ""}<span>${o.punti.length ? o.punti.length + (o.punti.length === 1 ? " punto" : " punti") : "ordine del giorno da preparare"}</span>
-      ${isPast ? (vb ? `<span class="badge ok">Verbale</span>` : `<span class="badge wait">Verbale da scrivere</span>`) : ""}</span></div></button>`; };
-  $("#view").innerHTML = `<div class="rn-top"><input type="search" id="rn-q" placeholder="Cerca nelle riunioni: titolo, punti, decisioni…" value="${esc(S.rq || "")}" aria-label="Cerca nelle riunioni"></div>
+      ${isPast ? (vb || o.pdf ? `<span class="badge ok">Verbale</span>` : `<span class="badge wait">Verbale da scrivere</span>`) : ""}${o.pdf ? `<span class="badge">PDF</span>` : ""}</span></div></button>`; };
+  $("#view").innerHTML = `<div class="rn-top"><input type="search" id="rn-q" placeholder="Cerca nelle riunioni: titolo, punti, decisioni…" value="${esc(S.rq || "")}" aria-label="Cerca nelle riunioni">
+      ${isAdmin() ? `<button type="button" class="btn" id="rn-pdf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3"/></svg>Importa convocazione (PDF)</button>` : ""}</div>
     <div class="card"><h2>In programma</h2>${next.map(card).join("") || `<p class="hint" style="margin:0">Nessuna riunione in programma${q ? " con questa ricerca" : ""}.</p>`}</div>
     <div class="card" style="margin-top:16px"><h2>Archivio</h2>${past.map(card).join("") || `<p class="hint" style="margin:0">Ancora nessuna riunione passata${q ? " con questa ricerca" : ""}.</p>`}</div>`;
   $$("[data-open]").forEach(el => el.onclick = () => { const a = S.data.activities.find(x => x.id === el.dataset.open); if (a) openActivity(a); });
+  if ($("#rn-pdf")) $("#rn-pdf").onclick = importConvocazione;
   const inp = $("#rn-q"); inp.oninput = () => { S.rq = inp.value; const pos = inp.selectionStart; viewRiunioni(); const n = $("#rn-q"); n.focus(); n.setSelectionRange(pos, pos); };
 }
 
@@ -723,7 +858,7 @@ async function openActivity(a) {
       <div><span>${a.tipo === "attivita" ? "Entro il" : "Giorno"}</span><b class="${isLate(a) ? "out" : ""}">${a.giorno ? esc(longDate(a.giorno)) : "Senza data"}</b></div>
     </div>
     ${a.descrizione ? `<p style="white-space:pre-line;margin:0 0 6px">${esc(a.descrizione)}</p>` : ""}
-    ${a.tipo === "riunione" ? odgHtml(a) : ""}
+    ${a.tipo === "riunione" ? odgHtml(a) + pdfHtml(a) : ""}
     <p class="hint" style="margin:0">Creata da ${esc(memberName(a.creata_da))}${a.completata_il ? ` · fatta ${relDay(a.completata_il)}` : ""}</p>
 
     <div class="ad-sec">Follow-up${f.length ? ` · ${f.filter(z => z.fatto).length} di ${f.length}` : ""}</div>
@@ -748,6 +883,10 @@ async function openActivity(a) {
   if ($("#odg-wa")) $("#odg-wa").onclick = () => api.open_whatsapp(odgText(a));
   if ($("#odg-add-btn")) $("#odg-add-btn").onclick = () => openActivityForm(a);
   if ($("#vb-edit")) $("#vb-edit").onclick = () => openVerbale(a);
+  if ($("#pdf-open")) $("#pdf-open").onclick = () => openVerbalePdf(a);
+  if ($("#pdf-up")) $("#pdf-up").onclick = () => uploadVerbalePdf(a);
+  if ($("#pdf-rm")) $("#pdf-rm").onclick = async () => { if (!confirm("Togliere il verbale in PDF da questa riunione?")) return;
+    const r = await api.verbale_remove(a.id); if (r.error) return toast(r.error); toast("Verbale in PDF tolto"); await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n); };
   $$("#st-seg button").forEach(b => { b.classList.toggle("on", b.dataset.s === a.stato);
     b.onclick = async () => { const r = await api.set_activity_state(a.id, b.dataset.s); if (r.error) return toast(r.error); toast(STATO_LABEL[b.dataset.s]); reopen(); }; });
   $$("[data-tg]").forEach(b => b.onclick = async () => { await api.toggle_followup(b.dataset.tg); reopen(); });

@@ -67,7 +67,12 @@
       const o = { t: clean(p && p.t, 200), chi: uid(p && p.chi), min: Math.max(0, Math.min(480, parseInt(p && p.min, 10) || 0)) };
       const d = clean(p && p.d, 2000); if (d) o.d = d; return o; }).filter(p => p.t);
     const presenti = (Array.isArray(v.presenti) ? v.presenti : []).slice(0, 60).filter(uid);
-    return punti.length || presenti.length ? JSON.stringify({ punti, presenti }) : null;
+    const f = v.pdf; let pdf = null;
+    if (f && typeof f === "object" && /^[0-9a-fA-F-]{36}\/[0-9a-fA-F-]{36}\.pdf$/.test(f.path || ""))
+      pdf = { path: f.path, nome: clean(f.nome, 120) || "verbale.pdf", data: /^\d{4}-\d{2}-\d{2}$/.test(f.data || "") ? f.data : null, kb: Math.max(0, Math.min(30000, parseInt(f.kb, 10) || 0)) };
+    if (!punti.length && !presenti.length && !pdf) return null;
+    const o = { punti, presenti }; if (pdf) o.pdf = pdf;
+    return JSON.stringify(o);
   }
   const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "").slice(0, 10)) ? String(v).slice(0, 10) : null;
   const toEmail = u => { u = String(u || "").trim().toLowerCase(); return u.includes("@") ? u : (u ? u + "@" + USER_DOMAIN : ""); };
@@ -614,8 +619,69 @@
 
     async app_link() { return { link: appLink(), default: location.origin + location.pathname.replace(/index\.html$/, "") }; },
     async open_mail(subject, body) { location.href = "mailto:?subject=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(body || ""); return { ok: true }; },
+    // convocazione in PDF (solo amministratore): il testo si estrae qui nel telefono, il file non va da nessuna parte
+    async pdf_text(b64) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      let data; try { data = Uint8Array.from(atob(b64 || ""), c => c.charCodeAt(0)); } catch (e) { return { error: "File non valido" }; }
+      if (data.length > 15 * 1024 * 1024) return { error: "Il PDF è troppo grande (massimo 15 MB)" };
+      if (String.fromCharCode(...data.slice(0, 4)) !== "%PDF") return { error: "Il file non sembra un PDF" };
+      try {
+        const pdfjs = await import("./pdfjs/pdf.min.mjs");
+        pdfjs.GlobalWorkerOptions.workerSrc = "./pdfjs/pdf.worker.min.mjs";
+        const doc = await pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: false, disableFontFace: true }).promise;
+        let text = "";
+        for (let i = 1; i <= Math.min(doc.numPages, 10); i++) {
+          const tc = await (await doc.getPage(i)).getTextContent();
+          for (const it of tc.items) { text += it.str; if (it.hasEOL) text += "\n"; }
+          text += "\n";
+        }
+        if (text.trim().length < 20) return { error: "Il PDF non contiene testo (forse è una scansione): inserisci la riunione a mano" };
+        return { text };
+      } catch (e) { return { error: "Non riesco a leggere il PDF: " + (e && e.message || e) }; }
+    },
+    /* ---------- verbale in PDF allegato alla riunione (archivio privato «verbali») ---------- */
+    async verbale_upload(id, b64, nome) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      const a = DB.t.attivita[id]; if (!a || a.deleted_at || a.tipo !== "riunione") return { error: "Riunione non trovata" };
+      let data; try { data = Uint8Array.from(atob(b64 || ""), c => c.charCodeAt(0)); } catch (e) { return { error: "File non valido" }; }
+      if (String.fromCharCode(...data.slice(0, 4)) !== "%PDF") return { error: "Il file non sembra un PDF" };
+      if (data.length > 20 * 1024 * 1024) return { error: "Il PDF è troppo grande (massimo 20 MB)" };
+      const path = `${a.stanza_id}/${id}.pdf`;
+      try {
+        const r = await fetch(`${CONFIG.supabaseUrl}/storage/v1/object/verbali/${path}`, { method: "POST", body: data,
+          headers: { apikey: CONFIG.supabaseKey, Authorization: "Bearer " + await token(), "Content-Type": "application/pdf", "x-upsert": "true" } });
+        if (!r.ok) { const t = await r.text(); let m = t; try { m = JSON.parse(t).message || t; } catch (e) { } return { error: "Caricamento non riuscito: " + m }; }
+      } catch (e) { return { error: "Serve la connessione a internet" }; }
+      setPdf(id, { path, nome: String(nome || "verbale.pdf").slice(0, 120), data: today(), kb: Math.round(data.length / 1024) });
+      return { ok: true };
+    },
+    async verbale_remove(id) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      const a = DB.t.attivita[id]; if (!a) return { error: "Riunione non trovata" };
+      let o = {}; try { o = JSON.parse(a.odg || "{}"); } catch (e) { }
+      const path = o && o.pdf && o.pdf.path;
+      if (path) {
+        try { await fetch(`${CONFIG.supabaseUrl}/storage/v1/object/verbali`, { method: "DELETE", body: JSON.stringify({ prefixes: [path] }),
+          headers: { apikey: CONFIG.supabaseKey, Authorization: "Bearer " + await token(), "Content-Type": "application/json" } }); }
+        catch (e) { return { error: "Serve la connessione a internet" }; }
+      }
+      setPdf(id, null); return { ok: true };
+    },
+    async verbale_link(id) {
+      const a = DB.t.attivita[id]; let o = {}; try { o = JSON.parse((a && a.odg) || "{}"); } catch (e) { }
+      const path = o && o.pdf && o.pdf.path; if (!path) return { error: "Nessun verbale in PDF per questa riunione" };
+      try {
+        const r = await req("POST", "/storage/v1/object/sign/verbali/" + path, { body: { expiresIn: 600 }, token: await token() });
+        return { url: CONFIG.supabaseUrl + "/storage/v1" + (r.signedURL || r.signedUrl) };
+      } catch (e) { return net(e) || { error: e.message }; }
+    },
     async update_info() { return { version: CONFIG.version, web: true }; },
   };
+  function setPdf(id, pdf) {
+    const a = DB.t.attivita[id]; let o = {}; try { o = JSON.parse(a.odg || "{}"); } catch (e) { }
+    if (Array.isArray(o)) o = { punti: o };
+    o.pdf = pdf; write("attivita", { id, odg: cleanOdg(o) }); save(); kick();
+  }
   function upd4(e) {
     if (e.status === 404 || /Could not find|does not exist|relation/.test(e.message)) return { error: "Il database va aggiornato: l'amministratore deve eseguire supabase_aggiornamento_4.sql" };
     return { error: e.message };
