@@ -484,7 +484,7 @@ function viewCalendario() {
     const evs = acts.filter(a => a.giorno === iso);
     cells += `<div class="cal-d${out ? " out" : ""}${iso === t ? " today" : ""}${evs.length ? " has" : ""}" data-day="${iso}"><span class="n">${d.getDate()}</span>
       ${evs.slice(0, 3).map(a => { const r = roomById(a.stanza_id) || { colore: "#5C6470" };
-        return `<button type="button" class="cal-e t-${a.tipo}${a.stato === "fatto" && a.tipo !== "riunione" ? " done" : ""}" data-ev="${a.id}" style="--rc:${r.colore}" title="${esc(a.titolo)}">${a.ora ? esc(a.ora) + " " : ""}${esc(a.titolo)}</button>`; }).join("")}
+        return `<button type="button" class="cal-e t-${a.tipo}${(a.stato === "fatto" && a.tipo !== "riunione") || (a.tipo === "riunione" && parseOdg(a.odg).annullata) ? " done" : ""}" data-ev="${a.id}" style="--rc:${r.colore}" title="${esc(a.titolo)}">${a.ora ? esc(a.ora) + " " : ""}${esc(a.titolo)}</button>`; }).join("")}
       ${evs.length > 3 ? `<span class="cal-more">+${evs.length - 3} altre</span>` : ""}</div>`;
   }
   $("#view").innerHTML = `<div class="cal"><div class="cal-h">${GG.map(g => `<div>${g}</div>`).join("")}</div><div class="cal-g">${cells}</div></div>
@@ -524,7 +524,7 @@ function actLine(a) {
    ========================================================================== */
 function viewAttivita() {
   const all = roomActs().filter(a => a.tipo !== "riunione" || S.actFilter !== "aperte");
-  const list = all.filter(a => S.actFilter === "tutte" ? true : S.actFilter === "fatte" ? a.stato === "fatto" : a.stato !== "fatto" || (a.tipo === "riunione" && a.giorno >= today()));
+  const list = all.filter(a => S.actFilter === "tutte" ? true : S.actFilter === "fatte" ? (a.tipo === "riunione" ? rnStato(a) !== "programma" : a.stato === "fatto") : a.tipo === "riunione" ? rnStato(a) === "programma" : a.stato !== "fatto");
   list.sort((a, b) => S.actFilter === "fatte" ? (b.completata_il || "").localeCompare(a.completata_il || "") : (a.giorno || "9999").localeCompare(b.giorno || "9999"));
   $("#view").innerHTML = `
     <div class="toolbar2"><div class="seg" id="af-seg"><button type="button" data-f="aperte">Aperte</button><button type="button" data-f="fatte">Fatte</button><button type="button" data-f="tutte">Tutte</button></div>
@@ -629,7 +629,7 @@ function openActivityForm(a, preset) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const r = await api.save_activity({ id: a && a.id, tipo, stato, titolo: $("#a-tit").value, stanza_id: $("#a-room").value,
       assegnata_a: tipo === "riunione" ? null : $("#a-who").value, giorno: $("#a-day").value, ora: $("#a-ora").value, descrizione: $("#a-desc").value,
-      odg: tipo === "riunione" ? { punti: readOdg().filter(p => p.t.trim()), presenti, pdf: pdfVb } : null });
+      odg: tipo === "riunione" ? { punti: readOdg().filter(p => p.t.trim()), presenti, pdf: pdfVb, annullata: parseOdg(x.odg).annullata } : null });
     if (r.error) return $("#a-err").textContent = r.error;
     toast("Salvato"); await refresh();
     const saved = S.data.activities.find(z => z.id === r.id); if (saved) openActivity(saved); else closeModal();
@@ -647,8 +647,11 @@ function parseOdg(v) {
   let x; try { x = typeof v === "string" ? JSON.parse(v) : v; } catch (e) { x = null; }
   if (Array.isArray(x)) x = { punti: x };
   x = x && typeof x === "object" ? x : {};
-  return { punti: (Array.isArray(x.punti) ? x.punti : []).filter(p => p && p.t), presenti: Array.isArray(x.presenti) ? x.presenti : [], pdf: x.pdf && x.pdf.path ? x.pdf : null };
+  return { punti: (Array.isArray(x.punti) ? x.punti : []).filter(p => p && p.t), presenti: Array.isArray(x.presenti) ? x.presenti : [], pdf: x.pdf && x.pdf.path ? x.pdf : null, annullata: x.annullata === true };
 }
+// stato di una riunione: deciso a mano (svolta/annullata) oppure dalla data
+const rnStato = a => parseOdg(a.odg).annullata ? "annullata" : a.stato === "fatto" || (a.giorno || "9999") < today() ? "svolta" : "programma";
+const RN_STATI = { programma: "In programma", svolta: "Svolta", annullata: "Annullata" };
 const durata = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? " " + (m % 60) + " min" : ""}` : `${m} min`;
 function endTime(ora, mins) { const mm = /^(\d{1,2}):(\d{2})/.exec(ora || ""); if (!mm || !mins) return ""; const t = (+mm[1]) * 60 + (+mm[2]) + mins; return `${pad(Math.floor(t / 60) % 24)}:${pad(t % 60)}`; }
 const hasVerbale = a => { const o = parseOdg(a.odg); return o.presenti.length > 0 || o.punti.some(p => p.d); };
@@ -690,7 +693,7 @@ function openVerbale(a) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const punti = o.punti.map((x, i) => ({ ...x, d: $(`.vb-d[data-i="${i}"]`).value }));
     const presenti = $$(".vb-chip input:checked").map(c => c.value);
-    const r = await api.save_minutes(a.id, { punti, presenti, pdf: o.pdf }); if (r.error) return $("#vb-err").textContent = r.error;
+    const r = await api.save_minutes(a.id, { punti, presenti, pdf: o.pdf, annullata: o.annullata }); if (r.error) return $("#vb-err").textContent = r.error;
     toast("Verbale salvato"); await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n); else closeModal(); };
 }
 
@@ -977,12 +980,12 @@ function viewRiunioni() {
   const q = (S.rq || "").trim().toLowerCase(), t = today();
   const match = a => !q || [a.titolo, a.descrizione, ...parseOdg(a.odg).punti.flatMap(p => [p.t, p.d])].some(x => (x || "").toLowerCase().includes(q));
   const all = roomActs().filter(a => a.tipo === "riunione" && match(a));
-  const next = all.filter(a => (a.giorno || "") >= t).sort((x, y) => (x.giorno + (x.ora || "")).localeCompare(y.giorno + (y.ora || "")));
-  const past = all.filter(a => (a.giorno || "") < t).sort((x, y) => (y.giorno + (y.ora || "")).localeCompare(x.giorno + (x.ora || "")));
-  const card = a => { const o = parseOdg(a.odg), d = a.giorno ? new Date(a.giorno + "T12:00:00") : null, vb = hasVerbale(a), isPast = (a.giorno || "") < t;
+  const next = all.filter(a => rnStato(a) === "programma").sort((x, y) => (x.giorno + (x.ora || "")).localeCompare(y.giorno + (y.ora || "")));
+  const past = all.filter(a => rnStato(a) !== "programma").sort((x, y) => (y.giorno + (y.ora || "")).localeCompare(x.giorno + (x.ora || "")));
+  const card = a => { const o = parseOdg(a.odg), d = a.giorno ? new Date(a.giorno + "T12:00:00") : null, vb = hasVerbale(a), st = rnStato(a), isPast = st === "svolta";
     return `<button type="button" class="rn" data-open="${a.id}"><div class="rn-d">${d ? `<b>${d.getDate()}</b><span>${MESI_BREVI[d.getMonth()]} ${d.getFullYear()}</span>` : "<b>—</b>"}</div>
-      <div class="rn-b"><b>${esc(a.titolo)}</b><span>${rtag(a.stanza_id)}${a.ora ? `<span>${esc(a.ora)}</span>` : ""}<span>${o.punti.length ? o.punti.length + (o.punti.length === 1 ? " punto" : " punti") : "ordine del giorno da preparare"}</span>
-      ${isPast ? (vb || o.pdf ? `<span class="badge ok">Verbale</span>` : `<span class="badge wait">Verbale da scrivere</span>`) : ""}${o.pdf ? `<span class="badge">PDF</span>` : ""}</span></div></button>`; };
+      <div class="rn-b${st === "annullata" ? " rn-ann" : ""}"><b>${esc(a.titolo)}</b><span>${rtag(a.stanza_id)}${a.ora ? `<span>${esc(a.ora)}</span>` : ""}<span>${o.punti.length ? o.punti.length + (o.punti.length === 1 ? " punto" : " punti") : "ordine del giorno da preparare"}</span>
+      ${st === "annullata" ? `<span class="badge muted">Annullata</span>` : ""}${isPast ? (vb || o.pdf ? `<span class="badge ok">Verbale</span>` : `<span class="badge wait">Verbale da scrivere</span>`) : ""}${o.pdf ? `<span class="badge">PDF</span>` : ""}</span></div></button>`; };
   $("#view").innerHTML = `<div class="rn-top"><input type="search" id="rn-q" placeholder="Cerca nelle riunioni: titolo, punti, decisioni…" value="${esc(S.rq || "")}" aria-label="Cerca nelle riunioni">
       ${isAdmin() ? `<button type="button" class="btn" id="rn-pdf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3"/></svg>Importa convocazione (PDF)</button>` : ""}</div>
     <div class="card"><h2>In programma</h2>${next.map(card).join("") || `<p class="hint" style="margin:0">Nessuna riunione in programma${q ? " con questa ricerca" : ""}.</p>`}</div>
@@ -999,6 +1002,7 @@ async function openActivity(a) {
       ${canWrite ? `<button type="button" class="btn" id="ad-edit">Modifica</button>` : ""}<button type="button" class="btn" id="ad-close">Chiudi</button></div>
     <h2 class="ad-title">${esc(a.titolo)}</h2>
     <div class="ad-scroll">
+    ${a.tipo === "riunione" ? `<div class="seg" id="rn-seg">${Object.entries(RN_STATI).map(([k, l]) => `<button type="button" data-rs="${k}" class="${rnStato(a) === k ? "on" : ""}"${canWrite ? "" : " disabled"}>${l}</button>`).join("")}</div>` : ""}
     ${a.tipo !== "riunione" ? `<div class="seg" id="st-seg">${Object.entries(STATO_LABEL).map(([k, l]) => `<button type="button" data-s="${k}"${canWrite ? "" : " disabled"}>${l}</button>`).join("")}</div>` : ""}
     <div class="ad-meta">
       ${a.tipo !== "riunione" ? `<div><span>Responsabile</span><b>${a.assegnata_a ? esc(memberName(a.assegnata_a)) : "Nessuno"}</b></div>` : `<div><span>Ora</span><b>${esc(a.ora || "—")}</b></div>`}
@@ -1030,6 +1034,11 @@ async function openActivity(a) {
   if ($("#odg-wa")) $("#odg-wa").onclick = () => api.open_whatsapp(odgText(a));
   if ($("#odg-add-btn")) $("#odg-add-btn").onclick = () => openActivityForm(a);
   if ($("#vb-edit")) $("#vb-edit").onclick = () => openVerbale(a);
+  $$("#rn-seg [data-rs]").forEach(b => b.onclick = async () => { const k = b.dataset.rs; if (k === rnStato(a)) return;
+    if (k === "annullata" && !confirm("Segnare questa riunione come annullata? Resterà nell’archivio, barrata.")) return;
+    const r = await api.meeting_state(a.id, k); if (r.error) return toast(r.error);
+    toast(k === "svolta" ? "Riunione segnata come svolta: è nell’archivio" : k === "annullata" ? "Riunione annullata" : "Riunione di nuovo in programma");
+    await refresh(); const n = S.data.activities.find(x => x.id === a.id); if (n) openActivity(n); else closeModal(); });
   if ($("#pdf-open")) $("#pdf-open").onclick = () => openVerbalePdf(a);
   if ($("#pdf-up")) $("#pdf-up").onclick = () => uploadVerbalePdf(a);
   if ($("#pdf-rm")) $("#pdf-rm").onclick = async () => { if (!confirm("Togliere il verbale in PDF da questa riunione?")) return;

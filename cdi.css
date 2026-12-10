@@ -270,3 +270,5 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 @media (max-width:820px){.doc-t{flex-direction:column;gap:3px}}
 #doc-tipo{max-width:220px}
 @media (max-width:820px){.doc-filters{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}.doc-filters>*{flex-shrink:0}}
+.rn-ann > b{text-decoration:line-through;opacity:.65}
+#rn-seg{margin-bottom:12px}
