@@ -30,7 +30,7 @@ const SECTIONS = [
   { id: "attivita", label: "Attività", short: "Attività", icon: "attivita", tabs: [["attivita", "Attività"]] },
   { id: "riepilogo", label: "Riepilogo", short: "Riepilogo", icon: "riepilogo", tabs: [["riepilogo", "Riepilogo"]] },
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
-  { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"]] },
+  { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["ruoli", "Ruoli"], ["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"]] },
 ];
 const ADMIN_TABS = ["utenti", "statistiche", "idee"];
 const sectionOf = v => SECTIONS.find(g => g.tabs.some(t => t[0] === v)) || SECTIONS[0];
@@ -355,7 +355,8 @@ async function refresh() {
 }
 function renderStatus() {
   const st = S.status; if (!st || !$("#pill")) return;
-  $("#hh").textContent = isAdmin() ? "Amministratore" : "Gruppo di lavoro";
+  { const io = memberById(S.data && S.data.me); const top = io ? ruoliDi(io).find(k => ["presidente", "vicepresidente", "segretario"].includes(k)) : null;
+    $("#hh").textContent = top ? RUOLO_NOME[top] + (isAdmin() ? " · amministratore" : "") : isAdmin() ? "Amministratore" : "Gruppo di lavoro"; }
   $("#who").textContent = initials(st.nome || st.email); $("#me-n").textContent = st.nome || ""; $("#me-e").textContent = st.utente || "";
   const pill = $("#pill"); pill.className = "pill"; let text;
   if (st.syncing) { pill.classList.add("busy"); text = "Sincronizzazione…"; }
@@ -408,7 +409,7 @@ function renderView() {
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(openRooms().length && ["home", "calendario", "agenda", "attivita"].includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli })[S.view]();
 }
 
 /* ==========================================================================
@@ -1003,6 +1004,7 @@ function viewImpostazioni() {
   $("#view").innerHTML = `<div class="settings">
     <div class="card"><h2>Il tuo profilo</h2>
       <p class="hint">${esc(st.nome || "")} · nome utente <b>${esc(st.utente || "")}</b>${isAdmin() ? " · amministratore" : ""}. Il nome lo cambia l'amministratore.</p>
+      ${(() => { const io = memberById(S.data && S.data.me); const r = io ? ruoliChips(io) : ""; return r ? `<div class="mio-ruolo"><span>I tuoi ruoli</span>${r}</div>` : ""; })()}
       <h2 style="margin-top:8px">Cambia password</h2>
       <p class="hint">La password è solo tua: è salvata cifrata e nessuno può vederla.</p>
       <div class="row2"><label class="f"><span>Nuova password (almeno 10 caratteri)</span><input type="password" id="p-pw1" autocomplete="new-password"></label>
@@ -1218,6 +1220,81 @@ async function viewIdee() {
     const res = await api.admin_idea_state(el.dataset.id, $(".ia-st", el).value, $(".ia-ans", el).value); toast(res.error || "Salvato"); });
 }
 
+
+/* ---------- ruoli: componente, cariche e organi (punti 1–7 della seduta di insediamento) ---------- */
+const COMPONENTI = { genitore: "Genitore", docente: "Docente", ata: "Personale ATA", dirigente: "Dirigente Scolastico" };
+const CARICHE = [["presidente", "Presidente del Consiglio"], ["vicepresidente", "Vicepresidente"], ["segretario", "Segretario verbalizzante"]];
+const ORGANI = [["consiglio", "Consiglio d’Istituto"], ["giunta", "Giunta Esecutiva"], ["garanzia", "Organo di Garanzia"], ["gli", "GLI · Gruppo di Lavoro per l’Inclusione"]];
+const RUOLO_NOME = Object.fromEntries([...CARICHE, ...ORGANI]);
+const RUOLO_BREVE = { presidente: "Presidente", vicepresidente: "Vicepresidente", segretario: "Segretario", consiglio: "Consiglio", giunta: "Giunta", garanzia: "Org. Garanzia", gli: "GLI" };
+const ORDINE_RUOLI = ["presidente", "vicepresidente", "segretario", "giunta", "garanzia", "gli", "consiglio"];
+function carichediM(m) { try { const c = typeof m.cariche === "string" ? JSON.parse(m.cariche) : m.cariche; return c && typeof c === "object" ? c : {}; } catch (e) { return {}; } }
+const ruoliDi = m => { const r = carichediM(m).ruoli; return Array.isArray(r) ? ORDINE_RUOLI.filter(k => r.includes(k)) : []; };
+function ruoliChips(m, small) {
+  const c = carichediM(m), r = ruoliDi(m);
+  const chips = r.map(k => `<span class="rchip r-${k}">${esc(RUOLO_BREVE[k])}</span>`);
+  if (c.componente && !small) chips.push(`<span class="rchip r-comp">${esc(COMPONENTI[c.componente] || "")}</span>`);
+  return chips.length ? `<span class="rchips">${chips.join("")}</span>` : "";
+}
+function openRuoli(m) {
+  if (!m) return;
+  const c = carichediM(m), have = new Set(ruoliDi(m));
+  const chk = ([k, l]) => `<label class="vb-chip"><input type="checkbox" class="ro-r" value="${k}"${have.has(k) ? " checked" : ""}><span>${esc(l)}</span></label>`;
+  modal(`<h2>Ruoli di ${esc(m.nome)}</h2>
+    <p class="hint" style="margin-top:-4px">Li vedono tutti i membri, nella pagina Impostazioni › Ruoli. Una persona può avere più ruoli: per esempio presidente e Giunta.</p>
+    <div class="ad-sec">Componente</div>
+    <div class="vb-chips">${Object.entries(COMPONENTI).map(([k, l]) => `<label class="vb-chip"><input type="radio" name="ro-c" value="${k}"${c.componente === k ? " checked" : ""}><span>${l}</span></label>`).join("")}
+      <label class="vb-chip"><input type="radio" name="ro-c" value=""${c.componente ? "" : " checked"}><span>Non indicata</span></label></div>
+    <div class="ad-sec">Cariche</div><div class="vb-chips">${CARICHE.map(chk).join("")}</div>
+    <div class="ad-sec">Organi di cui fa parte</div><div class="vb-chips">${ORGANI.map(chk).join("")}</div>
+    <p class="cv-dup" id="ro-warn" hidden></p><p class="err" id="ro-err"></p>
+    <div class="actions"><div class="grow"></div><button type="button" class="btn" id="ro-no">Annulla</button><button class="btn primary">Salva i ruoli</button></div>`);
+  $("#mform").style.width = "620px";
+  const others = k => activeMembers().filter(x => x.id !== m.id && ruoliDi(x).includes(k));
+  const check = () => {
+    const comp = ($("input[name=ro-c]:checked") || {}).value || "", sel = $$(".ro-r:checked").map(x => x.value), w = [];
+    if (sel.some(k => ["presidente", "vicepresidente", "segretario", "giunta"].includes(k)) && !sel.includes("consiglio")) { $(".ro-r[value=consiglio]").checked = true; }
+    for (const k of ["presidente", "vicepresidente"]) {
+      if (sel.includes(k) && comp && comp !== "genitore") w.push(`${RUOLO_BREVE[k]}: per legge dev’essere un genitore.`);
+      const o = others(k); if (sel.includes(k) && o.length) w.push(`Ora ${RUOLO_BREVE[k].toLowerCase()} è ${o.map(x => x.nome).join(", ")}: salvando, il ruolo passa a ${m.nome}.`);
+    }
+    $("#ro-warn").hidden = !w.length; $("#ro-warn").innerHTML = w.map(esc).join("<br>");
+  };
+  $$("#mform input").forEach(i => i.onchange = check); check();
+  $("#ro-no").onclick = closeModal;
+  $("#mform").onsubmit = async e => { e.preventDefault();
+    const comp = ($("input[name=ro-c]:checked") || {}).value || null, ruoli = $$(".ro-r:checked").map(x => x.value);
+    if (ruoli.includes("presidente") && ruoli.includes("vicepresidente")) return $("#ro-err").textContent = "La stessa persona non può essere presidente e vicepresidente";
+    for (const k of ["presidente", "vicepresidente"]) if (ruoli.includes(k)) for (const o of others(k)) {   // una sola persona per carica
+      const oc = carichediM(o); const r2 = await api.admin_roles(o.id, { componente: oc.componente || null, ruoli: ruoliDi(o).filter(x => x !== k) });
+      if (r2.error) return $("#ro-err").textContent = r2.error;
+    }
+    const r = await api.admin_roles(m.id, { componente: comp, ruoli }); if (r.error) return $("#ro-err").textContent = r.error;
+    closeModal(); toast("Ruoli salvati"); await refresh();
+  };
+}
+function viewRuoli() {
+  const ms = activeMembers(), io = S.data && S.data.me;
+  const chip = m => `<span class="pchip${m.id === io ? " me" : ""}"><span class="av" style="background:${m.colore || "#5C6470"}">${esc(initials(m.nome))}</span>${esc(m.nome)}${m.id === io ? " (tu)" : ""}${carichediM(m).componente ? `<small>${esc(COMPONENTI[carichediM(m).componente])}</small>` : ""}</span>`;
+  const chi = k => ms.filter(m => ruoliDi(m).includes(k));
+  const vuoto = `<span class="muted">Non ancora assegnato</span>`;
+  const blocco = (k, l, desc) => `<div class="card ro-card"><h2>${esc(l)}</h2>${desc ? `<p class="hint">${desc}</p>` : ""}<div class="pchips">${chi(k).map(chip).join("") || vuoto}</div></div>`;
+  const cons = chi("consiglio"), byComp = Object.keys(COMPONENTI).map(c => [c, cons.filter(m => carichediM(m).componente === c)]).filter(([, l]) => l.length);
+  const senza = cons.filter(m => !carichediM(m).componente);
+  $("#view").innerHTML = `
+    <div class="card ro-top"><h2>Presidenza</h2><div class="ro-pres">${CARICHE.map(([k, l]) => `<div><span class="ro-l">${esc(l)}</span><div class="pchips">${chi(k).map(chip).join("") || vuoto}</div></div>`).join("")}</div></div>
+    <div class="ro-grid">
+      ${blocco("giunta", "Giunta Esecutiva", "Prepara i lavori del Consiglio e propone il programma annuale. Con il Dirigente (che la presiede) e il DSGA.")}
+      ${blocco("garanzia", "Organo di Garanzia", "Decide sui ricorsi contro le sanzioni disciplinari della scuola secondaria di primo grado.")}
+      ${blocco("gli", "GLI · Gruppo di Lavoro per l’Inclusione", "Aiuta la scuola a preparare e attuare il Piano per l’inclusione.")}
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Consiglio d’Istituto</h2>
+      ${byComp.map(([c, l]) => `<div class="ro-comp"><span class="ro-l">${esc(COMPONENTI[c])}${l.length > 1 ? "" : ""}</span><div class="pchips">${l.map(chip).join("")}</div></div>`).join("")}
+      ${senza.length ? `<div class="ro-comp"><span class="ro-l">Componente non indicata</span><div class="pchips">${senza.map(chip).join("")}</div></div>` : ""}
+      ${cons.length ? "" : `<p class="muted" style="margin:0">Non ancora assegnato</p>`}
+      <p class="hint" style="margin-top:10px">Compaiono solo le persone che usano l’app.${isAdmin() ? " I ruoli si assegnano da Impostazioni › Utenti › Ruoli." : ""}</p></div>`;
+}
+
 /* ---------- statistiche di uso (solo amministratore) ---------- */
 const DEV = { mac: "Mac", iphone: "iPhone", android: "Android", computer: "PC", tablet: "Tablet", altro: "Altro" };
 async function viewStatistiche() {
@@ -1336,11 +1413,12 @@ async function viewUtenti() {
     <div class="card" style="margin-top:16px"><h2>Utenti</h2><div style="overflow-x:auto"><table class="users">
       <thead><tr><th>Utente</th><th>Stanze</th><th>Stato</th><th style="text-align:right">Azioni</th></tr></thead>
       <tbody>${ms.map(m => `<tr class="${m.stato === "chiuso" ? "closed" : ""}">
-        <td><div class="u"><span class="av lg" style="background:${m.colore || "#5C6470"}">${esc(initials(m.nome))}</span><div><b>${esc(m.nome)}</b>${m.io ? " (tu)" : ""}<small>${esc(m.utente)}</small></div></div></td>
+        <td><div class="u"><span class="av lg" style="background:${m.colore || "#5C6470"}">${esc(initials(m.nome))}</span><div><b>${esc(m.nome)}</b>${m.io ? " (tu)" : ""}<small>${esc(m.utente)}</small>${ruoliChips(memberById(m.id) || m, true)}</div></div></td>
         <td class="muted">${esc(m.stanze.join(", "))}</td><td>${badge(m)}</td>
         <td><div class="acts">
           ${m.stato === "invitato" ? `<button class="btn" data-code="${m.id}">Nuovo codice di attivazione</button>` : ""}
           ${m.stato === "attivo" && !m.io ? `<button class="btn" data-code="${m.id}">Codice nuova password</button>` : ""}
+          ${m.stato !== "chiuso" ? `<button class="btn" data-roles="${m.id}">Ruoli</button>` : ""}
           <button class="btn link" data-det="${m.id}">Dettagli</button>
           ${m.io ? "" : m.stato === "chiuso" ? `<button class="btn" data-reopen="${m.id}">Riapri</button>` : `<button class="btn danger" data-close="${m.id}">Chiudi profilo</button>`}
         </div></td></tr>`).join("")}</tbody></table></div></div>`;
@@ -1359,6 +1437,7 @@ async function viewUtenti() {
   $$("[data-reopen]").forEach(b => b.onclick = async () => { const res = await api.admin_reopen(b.dataset.reopen); toast(res.error || "Profilo riaperto"); await refresh(); });
   $$("[data-close]").forEach(b => b.onclick = () => openCloseMember(byId(b.dataset.close), ms));
   $$("[data-det]").forEach(b => b.onclick = () => openMemberDetail(byId(b.dataset.det)));
+  $$("[data-roles]").forEach(b => b.onclick = () => openRuoli(memberById(b.dataset.roles) || byId(b.dataset.roles)));
 }
 
 function openCode(res) {

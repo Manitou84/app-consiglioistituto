@@ -24,7 +24,7 @@
   const ADMIN_ONLY = ["stanze", "stanza_membri"];
   const ROOM_TABLES = ["attivita", "followup", "commenti"];
   const BOOL_COLS = ["generale", "archiviata", "fatto"];
-  const MEMBRI_COLS = ["id", "email", "nome", "ruolo", "stato", "user_id", "colore", "invitato_il", "ultimo_accesso"];
+  const MEMBRI_COLS = ["id", "email", "nome", "ruolo", "stato", "user_id", "colore", "invitato_il", "ultimo_accesso", "cariche"];
   const TIPI = ["attivita", "riunione", "scadenza"], STATI = ["da_fare", "in_corso", "fatto"];
   const ROOM_COLORS = ["#2457C5", "#C2570C", "#1E7A46", "#7A4FB8", "#B4235A", "#0E7C86", "#8A6D0B", "#5C6470"];
   const COLOR_RE = /^#[0-9A-Fa-f]{3,8}$/;
@@ -305,7 +305,7 @@
     async load() {
       const st = status();
       if (!st.logged_in || st.bio_locked) return { status: st };
-      const members = DB.members.map(m => ({ id: m.id, nome: m.nome, email: m.email, ruolo: m.ruolo, stato: m.stato, colore: m.colore, utente: toUser(m.email) }))
+      const members = DB.members.map(m => ({ id: m.id, nome: m.nome, email: m.email, ruolo: m.ruolo, stato: m.stato, colore: m.colore, cariche: m.cariche || null, utente: toUser(m.email) }))
         .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "it"));
       const active = members.filter(m => m.stato === "attivo").map(m => m.id);
       const links = live("stanza_membri");
@@ -553,6 +553,12 @@
     async admin_reopen(mid) {
       if (!isAdmin()) return { error: "Solo l'amministratore" };
       try { await rpc("riapri_profilo", { m: mid }, await token()); } catch (e) { return net(e) || dbError(e); }
+      await syncSafely(); return { ok: true };
+    },
+    async admin_roles(mid, cariche) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      try { await rpc("imposta_cariche", { m: mid, c: JSON.stringify(cariche || {}) }, await token()); }
+      catch (e) { return net(e) || upd4(e); }
       await syncSafely(); return { ok: true };
     },
     async admin_rename(mid, nome) {

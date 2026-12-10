@@ -1,6 +1,6 @@
 /* Consiglio d'Istituto — rende la web app apribile anche senza rete.
    I dati non passano di qui: vanno a Supabase e restano nel telefono. */
-const CACHE = "cdi-2026.12.09-1900";
+const CACHE = "cdi-2026.12.10-1930";
 const FILES = ["./", "index.html", "style.css", "cdi.css", "scuola.css", "config.js", "dati.js", "app.js", "avvio.js", "logo.png", "qr-app.png",
   "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
