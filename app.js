@@ -26,7 +26,7 @@ const SEC_ICONS = {
 };
 const SECTIONS = [
   { id: "home", label: "Le mie attività", short: "Mie", icon: "home", tabs: [["home", "Le mie attività"]] },
-  { id: "calendario", label: "Calendario", short: "Calendario", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Agenda"], ["riunioni", "Riunioni"]] },
+  { id: "calendario", label: "Calendario", short: "Calendario", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Agenda"], ["riunioni", "Riunioni"], ["documenti", "Documenti"]] },
   { id: "attivita", label: "Attività", short: "Attività", icon: "attivita", tabs: [["attivita", "Attività"]] },
   { id: "riepilogo", label: "Riepilogo", short: "Riepilogo", icon: "riepilogo", tabs: [["riepilogo", "Riepilogo"]] },
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
@@ -409,7 +409,7 @@ function renderView() {
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(openRooms().length && ["home", "calendario", "agenda", "attivita"].includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli })[S.view]();
 }
 
 /* ==========================================================================
@@ -824,6 +824,152 @@ function uploadVerbalePdf(a) {
     toast("Verbale caricato"); await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n);
   };
   inp.click();
+}
+
+
+/* ==========================================================================
+   Archivio documenti: PDF ordinati per anno e mese, con tag e ricerca nel testo
+   ========================================================================== */
+const DOC_TIPI = ["Convocazione", "Verbale", "Delibera", "Circolare", "Avviso", "Comunicazione", "Regolamento", "Bilancio", "Modulo", "Documento"];
+const DOC_TAG_AUTO = [
+  [/\bPTOF\b|piano triennale dell.offerta/i, "PTOF"], [/programma annuale/i, "Programma annuale"], [/conto consuntivo|bilancio|variazion[ei] di bilancio/i, "Bilancio"],
+  [/uscit[ae] didattic|viagg[io] d.istruzione|\bgit[ae]\b/i, "Uscite e gite"], [/\bmensa\b|refezione/i, "Mensa"], [/erasmus|\bKA1\d\d\b/i, "Erasmus+"],
+  [/inclusione|\bGLI\b|\bPEI\b|disabilit/i, "Inclusione"], [/sicurezza|evacuazione|\bRSPP\b/i, "Sicurezza"], [/calendario scolastico/i, "Calendario scolastico"],
+  [/regolamento/i, "Regolamento"], [/elezion[ei]/i, "Elezioni"], [/giunta esecutiva/i, "Giunta"], [/organo di garanzia/i, "Organo di garanzia"],
+  [/contributo volontario/i, "Contributo volontario"], [/centro estivo|attivit[aà] estive/i, "Estate"], [/concessione.{0,40}locali|uso dei locali/i, "Uso dei locali"],
+  [/insediamento/i, "Insediamento"], [/orario/i, "Orario"], [/\bPON\b|\bPNRR\b|\bFSE\b/i, "Fondi PNRR/PON"], [/consiglio d.istituto|consiglio di istituto/i, "Consiglio d’Istituto"],
+];
+function analizzaDocumento(text, nomeFile, tagNoti) {
+  const T = String(text || "").replace(/\r/g, "").replace(/[ \t]+/g, " ");
+  const lines = T.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const p2 = n => String(n).padStart(2, "0"), MESI_L = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+  // oggetto (titolo)
+  let titolo = "";
+  const oi = lines.findIndex(l => /^oggetto\s*[:.\-–]/i.test(l));
+  if (oi >= 0) { titolo = lines[oi].replace(/^oggetto\s*[:.\-–]\s*/i, ""); for (let i = oi + 1; i < Math.min(lines.length, oi + 3) && titolo.length < 160; i++) { if (/^(il|la|si|ai|alle|agli|al |con |visto|vista|premesso|gentil|egreg|spett)/i.test(lines[i])) break; titolo += " " + lines[i]; } }
+  if (!titolo) titolo = (lines.find(l => l.length > 12 && l.length < 140 && !/istituto|ministero|via |tel\.?|e-?mail|pec|codice|c\.f\.|www\.|protocollo|scuola (primaria|secondaria|dell)|^prot/i.test(l)) || "");
+  if (!titolo) titolo = String(nomeFile || "Documento").replace(/\.pdf$/i, "").replace(/[_-]+/g, " ");
+  titolo = titolo.replace(/\s+/g, " ").replace(/[;.,]\s*$/, "").trim().slice(0, 300);
+  // tipo
+  const head = (titolo + " " + lines.slice(0, 25).join(" ")).toLowerCase();
+  const tipoDa = x => /verbale/.test(x) ? "Verbale" : /convoca/.test(x) ? "Convocazione" : /delibera/.test(x) ? "Delibera" : /circolare/.test(x) ? "Circolare"
+    : /avviso/.test(x) ? "Avviso" : /regolamento/.test(x) ? "Regolamento" : /programma annuale|conto consuntivo|bilancio/.test(x) ? "Bilancio" : /modulo|modello|autorizzazione/.test(x) ? "Modulo" : /comunicazion/.test(x) ? "Comunicazione" : "";
+  const tipo = tipoDa(titolo.toLowerCase()) || tipoDa(head) || "Documento";
+  // data del documento: quella del protocollo, poi «luogo, gg/mm/aaaa», poi la prima data scritta per esteso
+  let data_doc = "";
+  const pr = /PROTOCOLLO\s*-\s*0*\d+\s*-\s*(\d{2})\/(\d{2})\/(\d{4})/i.exec(T) || /[A-Za-zÀ-ú'’ ]{3,40},\s*(?:l[ìi]\s*)?(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/.exec(T) || /\bdel\s+(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/i.exec(T);
+  if (pr) data_doc = `${pr[3]}-${p2(pr[2])}-${p2(pr[1])}`;
+  else { const dm = new RegExp(`(\\d{1,2})\\s*[°º]?\\s+(${MESI_L.join("|")})\\s+(\\d{4})`, "i").exec(T); if (dm) data_doc = `${dm[3]}-${p2(MESI_L.indexOf(dm[2].toLowerCase()) + 1)}-${p2(dm[1])}`; }
+  if (!data_doc) data_doc = today();
+  let prot = ""; const pm = /PROTOCOLLO\s*-\s*0*(\d+)\s*-\s*(\d{2}\/\d{2}\/\d{4})/i.exec(T) || /Prot(?:ocollo)?\.?\s*(?:n\.?|n°)?\s*(\d{2,})(?:\/[A-Za-z0-9.]+)?/i.exec(T);
+  if (pm) prot = pm[1];
+  // tag proposti: parole chiave note + tag già usati nell'archivio che compaiono nel testo
+  // punteggio: conta quante volte compare; se è nel titolo vale molto di più. Solo i più pertinenti (max 4)
+  const score = {}, conta = (re, txt) => (txt.match(new RegExp(re.source, "gi")) || []).length;
+  for (const [re, t] of DOC_TAG_AUTO) { const sc = conta(re, titolo) * 10 + conta(re, T); if (sc) score[t] = Math.max(score[t] || 0, sc); }
+  for (const t of tagNoti || []) { if (t.length < 3) continue; const re = new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const sc = conta(re, titolo) * 10 + conta(re, T); if (sc) score[t] = Math.max(score[t] || 0, sc + 1); }
+  const tags = Object.entries(score).filter(([, sc]) => sc >= 2).sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 4);
+  return { titolo, tipo, data_doc, prot, tags };
+}
+const parseTags = v => { try { const x = typeof v === "string" ? JSON.parse(v) : v; return Array.isArray(x) ? x : []; } catch (e) { return []; } };
+let DOCS = { list: null, q: "", tags: [], tipo: "" };
+async function viewDocumenti(reload = true) {
+  if (reload || !DOCS.list) {
+    if (!DOCS.list) $("#view").innerHTML = `<div class="card"><p class="muted">Carico l’archivio…</p></div>`;
+    const r = await api.docs(DOCS.q);
+    if (S.view !== "documenti") return;
+    if (r.error) { $("#view").innerHTML = `<div class="card"><p class="err">${esc(r.error)}</p></div>`; return; }
+    DOCS.list = r.docs || [];
+  }
+  const allTags = [...new Set(DOCS.list.flatMap(d => parseTags(d.tags)))].sort((a, b) => a.localeCompare(b, "it"));
+  const tipi = [...new Set(DOCS.list.map(d => d.tipo))];
+  const roomOk = d => !S.room || d.stanza_id === S.room;
+  const vis = DOCS.list.filter(d => roomOk(d) && (!DOCS.tipo || d.tipo === DOCS.tipo) && DOCS.tags.every(t => parseTags(d.tags).includes(t)));
+  // anno › mese
+  const gruppi = {};
+  for (const d of vis) { const [y, m] = d.data_doc.split("-"); ((gruppi[y] = gruppi[y] || {})[m] = gruppi[y][m] || []).push(d); }
+  const anni = Object.keys(gruppi).sort().reverse();
+  const riga = d => { const dt = new Date(d.data_doc + "T12:00:00"), tg = parseTags(d.tags);
+    return `<div class="doc"><button type="button" class="doc-main" data-dopen="${d.id}"><span class="doc-d"><b>${dt.getDate()}</b><span>${MESI_BREVI[dt.getMonth()]}</span></span>
+      <span class="doc-b"><span class="doc-t"><span class="dtipo t-${esc(d.tipo.toLowerCase())}">${esc(d.tipo)}</span><b>${esc(d.titolo)}</b></span>
+      <span class="doc-m">${rtag(d.stanza_id)}${d.prot ? `<span>prot. ${esc(d.prot)}</span>` : ""}${d.caricato_da ? `<span>da ${esc(memberName(d.caricato_da))}</span>` : ""}${d.kb ? `<span>${d.kb > 1024 ? (d.kb / 1024).toFixed(1) + " MB" : d.kb + " KB"}</span>` : ""}
+        ${tg.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</span></span></button>
+      ${isAdmin() || d.caricato_da === me() ? `<button type="button" class="btn link" data-dedit="${d.id}">Modifica</button>` : ""}</div>`; };
+  $("#view").innerHTML = `
+    <div class="doc-top"><input type="search" id="doc-q" placeholder="Cerca nei documenti, anche dentro il testo…" value="${esc(DOCS.q)}" aria-label="Cerca nei documenti">
+      ${me() ? `<button type="button" class="btn primary" id="doc-up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/></svg>Carica PDF</button>` : ""}</div>
+    ${allTags.length || tipi.length > 1 ? `<div class="doc-filters">
+      ${tipi.length > 1 ? `<select id="doc-tipo" aria-label="Tipo"><option value="">Tutti i tipi</option>${tipi.map(t => `<option${t === DOCS.tipo ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
+      ${allTags.map(t => `<button type="button" class="tag tagf${DOCS.tags.includes(t) ? " on" : ""}" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}
+      ${DOCS.tags.length || DOCS.tipo ? `<button type="button" class="btn link" id="doc-clear">Togli i filtri</button>` : ""}</div>` : ""}
+    ${anni.map(y => `<div class="doc-y"><h2>${y}</h2>${Object.keys(gruppi[y]).sort().reverse().map(m => `<div class="card doc-mon"><h3>${MESI[+m - 1]} ${y} <small>${gruppi[y][m].length}</small></h3>${gruppi[y][m].map(riga).join("")}</div>`).join("")}</div>`).join("")
+      || `<div class="card"><p class="muted" style="margin:0">${DOCS.list.length ? "Nessun documento con questi filtri." : DOCS.q ? "Nessun documento trovato." : "L’archivio è vuoto: carica il primo PDF con «Carica PDF»."}</p></div>`}`;
+  let tmr; const inp = $("#doc-q");
+  inp.oninput = () => { clearTimeout(tmr); tmr = setTimeout(async () => { DOCS.q = inp.value; const pos = inp.selectionStart; await viewDocumenti(true); const n = $("#doc-q"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 350); };
+  if ($("#doc-up")) $("#doc-up").onclick = caricaDocumenti;
+  if ($("#doc-tipo")) $("#doc-tipo").onchange = e => { DOCS.tipo = e.target.value; viewDocumenti(false); };
+  if ($("#doc-clear")) $("#doc-clear").onclick = () => { DOCS.tags = []; DOCS.tipo = ""; viewDocumenti(false); };
+  $$("[data-tag]").forEach(b => b.onclick = () => { const t = b.dataset.tag; DOCS.tags = DOCS.tags.includes(t) ? DOCS.tags.filter(x => x !== t) : [...DOCS.tags, t]; viewDocumenti(false); });
+  $$("[data-dopen]").forEach(b => b.onclick = async () => { const w = S.status.web ? window.open("", "_blank") : null;
+    const r = await api.doc_link(b.dataset.dopen); if (r.error) { if (w) w.close(); return toast(r.error); } if (w) w.location.href = r.url; else if (!r.opened) window.open(r.url, "_blank"); });
+  $$("[data-dedit]").forEach(b => b.onclick = () => schedaDocumento(null, DOCS.list.find(d => d.id === b.dataset.dedit)));
+}
+function caricaDocumenti() {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf"; inp.multiple = true;
+  inp.onchange = async () => {
+    const files = [...(inp.files || [])]; if (!files.length) return;
+    for (const f of files) {
+      if (f.size > 30 * 1024 * 1024) { toast(`${f.name}: troppo grande (massimo 30 MB)`); continue; }
+      toast(`Leggo ${f.name}…`);
+      const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = ko; r.readAsDataURL(f); });
+      const t = await api.pdf_text(b64);
+      const testo = t.error ? "" : t.text;
+      const noti = [...new Set((DOCS.list || []).flatMap(d => parseTags(d.tags)))];
+      const meta = analizzaDocumento(testo, f.name, noti);
+      const ok = await schedaDocumento({ b64, nome_file: f.name, testo, avviso: t.error ? "Non sono riuscito a leggere il testo (forse è una scansione): compila tu i dati." : "" }, meta);
+      if (!ok) break;
+    }
+    DOCS.list = null; if (S.view === "documenti") viewDocumenti(true);
+  };
+  inp.click();
+}
+// scheda del documento: nuovo (file) o modifica (d esistente). Restituisce una Promise: true salvato, false annullato
+function schedaDocumento(file, d) {
+  return new Promise(resolve => {
+    const rooms = (S.data.rooms || []).filter(r => !r.archiviata), gen = rooms.find(r => r.generale) || rooms[0];
+    let tags = parseTags(d.tags);
+    const noti = [...new Set((DOCS.list || []).flatMap(x => parseTags(x.tags)).concat(DOC_TAG_AUTO.map(x => x[1])))].sort((a, b) => a.localeCompare(b, "it"));
+    modal(`<h2>${file ? "Nuovo documento" : "Modifica documento"}</h2>
+      ${file ? `<p class="hint" style="margin-top:-4px">${esc(file.nome_file)} · ho compilato i dati leggendo il PDF: controllali.</p>` : ""}
+      ${file && file.avviso ? `<p class="cv-dup">${esc(file.avviso)}</p>` : ""}
+      <label class="f"><span>Titolo</span><input type="text" id="dc-t" maxlength="300" value="${esc(d.titolo || "")}"></label>
+      <div class="row2"><label class="f"><span>Tipo</span><select id="dc-tipo">${DOC_TIPI.map(t => `<option${t === d.tipo ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="f"><span>Data del documento</span><input type="date" id="dc-d" value="${esc(d.data_doc || today())}"></label></div>
+      <div class="row2"><label class="f"><span>Protocollo (facoltativo)</span><input type="text" id="dc-p" maxlength="80" value="${esc(d.prot || "")}"></label>
+        ${file ? `<label class="f"><span>Chi lo vede</span><select id="dc-r">${rooms.map(r => `<option value="${r.id}"${gen && r.id === gen.id ? " selected" : ""}>${r.generale ? "Tutti (Generale)" : "Stanza " + esc(r.nome)}</option>`).join("")}</select></label>` : `<div></div>`}</div>
+      <div class="f"><span>Tag</span><div class="tag-ed" id="dc-tags"></div>
+        <input type="text" id="dc-ti" list="dc-tl" maxlength="40" placeholder="Scrivi un tag e premi Invio"><datalist id="dc-tl">${noti.map(t => `<option value="${esc(t)}">`).join("")}</datalist></div>
+      <p class="err" id="dc-err"></p>
+      <div class="actions">${file ? "" : `<button type="button" class="btn danger" id="dc-del">Elimina</button>`}<div class="grow"></div>
+        <button type="button" class="btn" id="dc-no">${file ? "Salta" : "Annulla"}</button><button class="btn primary">${file ? "Salva nell’archivio" : "Salva"}</button></div>`);
+    $("#mform").style.width = "640px";
+    const draw = () => { $("#dc-tags").innerHTML = tags.map((t, i) => `<span class="tag on">${esc(t)}<button type="button" data-rm="${i}" aria-label="Togli ${esc(t)}">×</button></span>`).join("") || `<span class="muted" style="font-size:13px">Nessun tag</span>`;
+      $$("#dc-tags [data-rm]").forEach(b => b.onclick = () => { tags.splice(+b.dataset.rm, 1); draw(); }); };
+    const add = v => { v = String(v || "").replace(/,/g, " ").trim().slice(0, 40); if (v && !tags.some(t => t.toLowerCase() === v.toLowerCase())) tags.push(v); $("#dc-ti").value = ""; draw(); };
+    $("#dc-ti").onkeydown = e => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add($("#dc-ti").value); } };
+    $("#dc-ti").onchange = () => { if (noti.includes($("#dc-ti").value)) add($("#dc-ti").value); };
+    draw();
+    $("#dc-no").onclick = () => { closeModal(); resolve(!!file); };   // «Salta» passa al file successivo
+    if ($("#dc-del")) $("#dc-del").onclick = async () => { if (!confirm("Eliminare questo documento dall’archivio? Il PDF verrà cancellato.")) return;
+      const r = await api.doc_delete(d.id); if (r.error) return $("#dc-err").textContent = r.error; closeModal(); toast("Documento eliminato"); DOCS.list = null; viewDocumenti(true); resolve(true); };
+    $("#mform").onsubmit = async e => { e.preventDefault(); if ($("#dc-ti").value.trim()) add($("#dc-ti").value);
+      const meta = { titolo: $("#dc-t").value, tipo: $("#dc-tipo").value, data_doc: $("#dc-d").value, prot: $("#dc-p").value, tags };
+      const b = $("#mform button.primary"); b.disabled = true; b.textContent = file ? "Carico…" : "Salvo…";
+      const r = file ? await api.doc_upload(file.b64, { ...meta, stanza_id: $("#dc-r").value, testo: file.testo, nome_file: file.nome_file }) : await api.doc_update(d.id, meta);
+      if (r.error) { b.disabled = false; b.textContent = "Riprova"; return $("#dc-err").textContent = r.error; }
+      closeModal(); toast(file ? "Documento archiviato" : "Salvato"); if (!file) { DOCS.list = null; viewDocumenti(true); } resolve(true); };
+  });
 }
 
 /* ---------- archivio delle riunioni ---------- */

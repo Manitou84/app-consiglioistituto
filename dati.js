@@ -138,6 +138,13 @@
   }
   const me = () => DB.me && DB.me.membro_id;
   const isAdmin = () => !!(DB.me && DB.me.ruolo === "admin");
+  async function docMio(id) {
+    if (!me()) return { error: "Non sei collegato" };
+    let r; try { r = await select("documenti", { select: "path,caricato_da", id: "eq." + id }, await token()); } catch (e) { return net(e) || upd4(e); }
+    if (!r[0]) return { error: "Documento non trovato" };
+    if (!isAdmin() && r[0].caricato_da !== me()) return { error: "Puoi modificare solo i documenti caricati da te" };
+    return r[0];
+  }
   const who = () => (DB.me && (DB.me.nome || DB.me.email)) || "Telefono";
 
   function wipe() { DB.t = Object.fromEntries(Object.keys(TABLES).map(k => [k, {}])); DB.members = []; DB.cursors = {}; DB.roomsSeen = []; }
@@ -627,7 +634,7 @@
     async open_mail(subject, body) { location.href = "mailto:?subject=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(body || ""); return { ok: true }; },
     // convocazione in PDF (solo amministratore): il testo si estrae qui nel telefono, il file non va da nessuna parte
     async pdf_text(b64) {
-      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      if (!me()) return { error: "Non sei collegato" };
       let data; try { data = Uint8Array.from(atob(b64 || ""), c => c.charCodeAt(0)); } catch (e) { return { error: "File non valido" }; }
       if (data.length > 15 * 1024 * 1024) return { error: "Il PDF è troppo grande (massimo 15 MB)" };
       if (String.fromCharCode(...data.slice(0, 4)) !== "%PDF") return { error: "Il file non sembra un PDF" };
@@ -681,12 +688,75 @@
         return { url: CONFIG.supabaseUrl + "/storage/v1" + (r.signedURL || r.signedUrl) };
       } catch (e) { return net(e) || { error: e.message }; }
     },
+    /* ---------- archivio documenti in PDF ---------- */
+    // modifica/elimina: l'amministratore sempre, gli altri solo i documenti caricati da loro (lo verifica anche il database)
+    async docs(q) {
+      if (!DB.session) return { error: "Non sei collegato" };
+      const params = { select: "id,stanza_id,titolo,tipo,data_doc,prot,tags,path,nome_file,kb,caricato_da,creato_il", deleted_at: "is.null", order: "data_doc.desc,creato_il.desc", limit: "1000" };
+      q = String(q || "").replace(/[,()*%\\]/g, " ").trim().slice(0, 80);
+      if (q) params.or = `(titolo.ilike.*${q}*,testo.ilike.*${q}*,tags.ilike.*${q}*,prot.ilike.*${q}*)`;
+      try { return { docs: await select("documenti", params, await token()) }; } catch (e) { return net(e) || upd4(e); }
+    },
+    async doc_upload(b64, meta) {
+      if (!me()) return { error: "Non sei collegato" };
+      meta = meta || {};
+      let data; try { data = Uint8Array.from(atob(b64 || ""), c => c.charCodeAt(0)); } catch (e) { return { error: "File non valido" }; }
+      if (String.fromCharCode(...data.slice(0, 4)) !== "%PDF") return { error: "Il file non sembra un PDF" };
+      if (data.length > 30 * 1024 * 1024) return { error: "Il PDF è troppo grande (massimo 30 MB)" };
+      if (!/^[0-9a-fA-F-]{36}$/.test(meta.stanza_id || "")) return { error: "Scegli la stanza" };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(meta.data_doc || "")) return { error: "Indica la data del documento" };
+      const id = uuid(), path = `${meta.stanza_id}/${id}.pdf`;
+      const row = { id, stanza_id: meta.stanza_id, titolo: clean(meta.titolo, 300) || "Documento", tipo: clean(meta.tipo, 40) || "Documento", data_doc: meta.data_doc,
+        prot: clean(meta.prot, 80) || null, tags: JSON.stringify(docTags(meta.tags)), testo: String(meta.testo || "").slice(0, 300000),
+        path, nome_file: clean(meta.nome_file, 200), kb: Math.round(data.length / 1024), caricato_da: me() };
+      try {
+        const r = await fetch(`${CONFIG.supabaseUrl}/storage/v1/object/documenti/${path}`, { method: "POST", body: data,
+          headers: { apikey: CONFIG.supabaseKey, Authorization: "Bearer " + await token(), "Content-Type": "application/pdf"} });
+        if (!r.ok) { const t = await r.text(); let m = t; try { m = JSON.parse(t).message || t; } catch (e) { } return { error: "Caricamento non riuscito: " + m }; }
+        await req("POST", "/rest/v1/documenti", { body: [row], token: await token(), prefer: "return=minimal" });
+      } catch (e) { return net(e) || upd4(e); }
+      return { ok: true, id };
+    },
+    async doc_update(id, meta) {
+      const own = await docMio(id); if (own.error) return own;
+      meta = meta || {}; const ch = {};
+      if ("titolo" in meta) ch.titolo = clean(meta.titolo, 300) || "Documento";
+      if ("tipo" in meta) ch.tipo = clean(meta.tipo, 40) || "Documento";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(meta.data_doc || "")) ch.data_doc = meta.data_doc;
+      if ("prot" in meta) ch.prot = clean(meta.prot, 80) || null;
+      if ("tags" in meta) ch.tags = JSON.stringify(docTags(meta.tags));
+      try { await update("documenti", { id: "eq." + id }, ch, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async doc_delete(id) {
+      const own = await docMio(id); if (own.error) return own;
+      try {
+        await fetch(`${CONFIG.supabaseUrl}/storage/v1/object/documenti`, { method: "DELETE", body: JSON.stringify({ prefixes: [own.path] }),
+          headers: { apikey: CONFIG.supabaseKey, Authorization: "Bearer " + await token(), "Content-Type": "application/json" } });
+        await update("documenti", { id: "eq." + id }, { deleted_at: nowIso(), testo: null }, await token());
+      } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async doc_link(id) {
+      try {
+        const r = await select("documenti", { select: "path", id: "eq." + id }, await token());
+        if (!r[0]) return { error: "Documento non trovato" };
+        const s = await req("POST", "/storage/v1/object/sign/documenti/" + r[0].path, { body: { expiresIn: 600 }, token: await token() });
+        return { url: CONFIG.supabaseUrl + "/storage/v1" + (s.signedURL || s.signedUrl) };
+      } catch (e) { return net(e) || { error: e.message }; }
+    },
     async update_info() { return { version: CONFIG.version, web: true }; },
   };
   function setPdf(id, pdf) {
     const a = DB.t.attivita[id]; let o = {}; try { o = JSON.parse(a.odg || "{}"); } catch (e) { }
     if (Array.isArray(o)) o = { punti: o };
     o.pdf = pdf; write("attivita", { id, odg: cleanOdg(o) }); save(); kick();
+  }
+  function docTags(v) {
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = v.split(","); } }
+    const out = [];
+    for (const t of Array.isArray(v) ? v : []) { const x = String(t).replace(/\s+/g, " ").trim().slice(0, 40); if (x && !out.some(o => o.toLowerCase() === x.toLowerCase())) out.push(x); }
+    return out.slice(0, 20);
   }
   function upd4(e) {
     if (e.status === 404 || /Could not find|does not exist|relation/.test(e.message)) return { error: "Il database va aggiornato: l'amministratore deve eseguire supabase_aggiornamento_4.sql" };
