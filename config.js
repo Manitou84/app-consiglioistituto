@@ -2,5 +2,5 @@
 window.CONFIG = {
   supabaseUrl: "https://vnweafsrtrcouxplgnre.supabase.co",
   supabaseKey: "sb_publishable_dhXQEuoeRc2WF6FN2roNQQ_GrOJbWoO",
-  version: "2026.12.10-2230",
+  version: "2026.12.10-2300",
 };

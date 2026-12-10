@@ -17,6 +17,7 @@ const ROOM_COLORS = ["#2457C5", "#C2570C", "#1E7A46", "#7A4FB8", "#B4235A", "#0E
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 const SEC_ICONS = {
+  documenti: '<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 10.5h17"/>',
   home: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   calendario: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   attivita: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>',
@@ -33,6 +34,14 @@ const SECTIONS = [
   { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["ruoli", "Ruoli"], ["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"]] },
 ];
 const ADMIN_TABS = ["utenti", "statistiche", "idee"];
+// App da telefono (web): menu raggruppato — Mie · Calendario · Documenti · Lavori · Altro. Sul Mac resta com'è.
+if (window.WEBAPI) {
+  const cal = SECTIONS.find(g => g.id === "calendario"); cal.tabs = cal.tabs.filter(t => t[0] !== "documenti");
+  const i = SECTIONS.findIndex(g => g.id === "attivita");
+  SECTIONS.splice(i, 3,
+    { id: "documenti", label: "Documenti", short: "Documenti", icon: "documenti", tabs: [["documenti", "Archivio"]] },
+    { id: "lavori", label: "Lavori", short: "Lavori", icon: "attivita", tabs: [["attivita", "Attività"], ["riepilogo", "Riepilogo"], ["stanze", "Stanze"]] });
+}
 const sectionOf = v => SECTIONS.find(g => g.tabs.some(t => t[0] === v)) || SECTIONS[0];
 const ROOM_VIEWS = ["calendario", "agenda", "riunioni", "attivita", "riepilogo"];   // qui conta la stanza scelta in alto
 const MONTH_VIEWS = ["calendario"];
@@ -326,6 +335,10 @@ const HELP = {
       <li>L'attività la può eliminare solo chi l'ha creata o l'amministratore.</li></ol>` },
   riepilogo: { t: "Riepilogo", h: `<p>A che punto siamo nella stanza scelta nel menu a destra: cosa è fatto, in corso, da fare e in ritardo, l'avanzamento di ciascuno e le prossime scadenze.</p>
     <p class="hint">Conta solo quello che puoi vedere: le stanze di cui non fai parte non entrano nei numeri.</p>` },
+  documenti: { t: "Documenti", h: `<p>L’archivio dei PDF del Consiglio, ordinati per anno e mese.</p>
+    <ol><li><b>Carica PDF</b>: scegli uno o più file; l’app legge il testo e propone titolo, tipo, data, protocollo e tag. Controlla e salva.</li>
+      <li>Cerca una parola (anche dentro il testo dei PDF) o tocca un tag per filtrare.</li>
+      <li>Tocca un documento per aprirlo. I tuoi documenti li puoi modificare o eliminare; l’amministratore può farlo su tutti.</li></ol>` },
   stanze: { t: "Stanze", h: `<p>Ogni tema ha il suo spazio. Nella <b>Generale</b> c'è tutto il gruppo; le altre stanze le vedono solo i loro membri.</p>
     <ol><li>Le stanze le crea l'amministratore, che sceglie chi ne fa parte e può archiviarle quando il tema è chiuso (lo storico resta).</li>
       <li>Chi viene tolto da una stanza smette subito di vederla, anche su questo Mac.</li></ol>` },
