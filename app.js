@@ -33,6 +33,8 @@ const ROOM_COLORS = ["#2457C5", "#C2570C", "#1E7A46", "#7A4FB8", "#B4235A", "#0E
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 const SEC_ICONS = {
+  condividi: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/>',
+  puntini: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/>',
   idea: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
   documenti: '<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 10.5h17"/>',
   home: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
@@ -1306,6 +1308,7 @@ function viewGuida() {
     ["Come propongo un argomento per il Consiglio?", `Scrivilo nel riquadro «Da portare in CdI» della pagina «${MIE}», oppure in Agenda › Da portare in CdI. Tutti lo vedono, con il tuo nome.`],
     ["Come trovo un documento?", "In Documenti: cerca una parola (anche dentro il testo dei PDF), tocca un tag o scegli «Linea del tempo». Tocca il documento per aprirlo."],
     ["Chi è il riferimento per…?", `In ${M} › Info CdI: «Ruoli» dice chi è presidente, segretario, giunta e così via; «Plessi» i referenti di ogni scuola.`],
+    ["Come metto l’app nella schermata Home?", "iPhone: apri il link in Safari, tocca Condividi (il quadrato con la freccia), poi «Aggiungi alla schermata Home» e «Aggiungi». Android: apri il link in Chrome, tocca i tre puntini in alto a destra e scegli «Aggiungi a schermata Home» (o «Installa app»). Poi aprila sempre dall’icona: così funzionano anche Face ID o l’impronta."],
     ["Come uso l’app sul tablet o sul PC?", `In ${M} › Impostazioni › App trovi il collegamento da mandarti su WhatsApp o per email, e il codice QR.`],
     ["Posso cambiare i colori?", `Sì: ${M} › Impostazioni › Colori. Ognuno sceglie i suoi.`],
     ["Come cambio la password?", `${M} › Impostazioni › Account. La password è solo tua: nessuno la vede, nemmeno l’amministratore.`],
@@ -1710,6 +1713,8 @@ async function bioCard() {
    ========================================================================== */
 // guida al primo accesso: parla del menu che la persona ha davvero davanti (telefono o Mac)
 const TEL = !!window.WEBAPI;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const APP_HOME = (() => { try { return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch (e) { return false; } })();
 const GUIDE = [
   { t: "Benvenuto!", d: "Questa è l’app del gruppo di lavoro del Consiglio d’Istituto: riunioni, documenti, attività e proposte, tutto in un posto. In pochi passi brevi ti faccio vedere dove trovare ogni cosa.", i: "logo" },
   { t: "La barra in basso", d: TEL ? "Cinque tasti: il primo porta il tuo nome (le tue cose), poi Agenda, Documenti, Gruppo e Menu. Dentro ogni sezione, sotto il titolo, ci sono le pillole per passare da una scheda all’altra."
@@ -1721,6 +1726,9 @@ const GUIDE = [
   { t: "Gruppo", d: "Il lavoro di tutti: le attività, il riepilogo di cosa è fatto e cosa manca, le stanze tematiche. Tutti possono vedere tutte le stanze, per stare allineati con i lavori ma dentro una stanza scrive solo chi ne fa parte (nella «Generale» scrivono tutti).", i: "attivita", hl: 3 },
   { t: "Menu", d: "Impostazioni: account e password, accesso rapido con " + (TEL ? "Face ID o impronta" : "Touch ID") + " (così non devi riscrivere la password) e i colori dell’app, perché anche l’occhio vuole la sua parte. Poi Info CdI (chi fa parte del Consiglio, ruoli, referenti dei plessi) e la Guida.", i: "impostazioni", hl: 4 },
   { t: "Il cassetto delle idee", d: "Qualcosa non funziona? Ti manca una funzione? Tocca la lampadina in alto a destra e scrivilo: arriva direttamente all’amministratore. Ogni segnalazione aiuta a migliorare l’app per tutti: non esitare, anche le idee più piccole sono benvenute!", i: "idea" },
+  ...(TEL ? [IS_IOS
+    ? { t: "Mettila nella schermata Home", d: "Così si apre come un’app vera, a tutto schermo e con Face ID. In Safari tocca Condividi (il quadrato con la freccia in su), scorri e scegli «Aggiungi alla schermata Home», poi «Aggiungi». Da quel momento aprila sempre dall’icona.", i: "condividi" }
+    : { t: "Mettila nella schermata Home", d: "Così si apre come un’app vera, a tutto schermo e con l’impronta. In Chrome tocca i tre puntini in alto a destra e scegli «Aggiungi a schermata Home» (o «Installa app»), poi conferma. Da quel momento aprila sempre dall’icona.", i: "puntini" }] : []),
   { t: "Se hai bisogno", d: "In ogni pagina il tasto «Aiuto» spiega cosa fare lì. Questa guida la ritrovi quando vuoi in Menu › Guida. Buon lavoro!", i: "logo" },
 ];
 const GUIDA_KEY = "guida2:";   // guida nuova (dicembre 2026): la vedono una volta anche gli utenti già attivi
