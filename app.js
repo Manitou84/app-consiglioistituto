@@ -222,23 +222,32 @@ function renderFirst(email, msg) {
 
 /* ---------- Face ID / impronta / Touch ID ---------- */
 function renderLock(msg) {
-  const st = S.status;
-  loginBox(`<h1>${APP_TITLE}</h1>
-    <p class="muted">Ciao${st.nome ? " " + esc(st.nome.split(" ")[0]) : ""}! Sblocca per entrare.</p>
-    <button type="button" class="btn primary bio-btn" id="b-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1M15 9v1M12 9v4h-1M9 16c1.6 1.3 4.4 1.3 6 0"/></svg>
-      Sblocca con ${esc(st.bio_name || "Face ID")}</button>
-    <p class="err" id="l-err">${esc(msg || "")}</p>
-    <div class="lk"><button type="button" class="btn link" id="b-pw">Entra con la password</button></div>`);
-  $("#login-form").onsubmit = e => e.preventDefault();
+  const st = S.status, nome = st.nome ? esc(st.nome.split(" ")[0]) : "", bio = esc(st.bio_name || "Face ID");
+  applyTheme && applyTheme();
+  $("#app").innerHTML = `<div class="lockscr"><div class="lk-in">
+      <img class="lk-logo" src="logo.png" alt="">
+      <p class="lk-app">Consiglio d’Istituto</p>
+      <h1 class="lk-hi">${nome ? "Ciao " + nome : "Bentornato"}</h1>
+      <button type="button" class="lk-face" id="b-go" aria-label="Sblocca con ${bio}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1M15 9v1M12 9v4h-1M9 16c1.6 1.3 4.4 1.3 6 0"/></svg></button>
+      <p class="lk-tip" id="lk-tip">Tocca per sbloccare con ${bio}</p>
+      <p class="lk-err" id="l-err">${esc(msg || "")}</p>
+    </div>
+    <button type="button" class="lk-pw" id="b-pw">Usa la password</button></div>`;
   $("#b-go").onclick = async () => {    // dal tocco sul pulsante: iPhone chiede Face ID solo così
-    const b = $("#b-go"); b.disabled = true;
-    const r = await api.bio_unlock(); b.disabled = false;
-    if (r.error) return $("#l-err").textContent = r.error;
+    const b = $("#b-go"); b.disabled = true; b.classList.add("wait"); $("#lk-tip").textContent = "Riconoscimento in corso…";
+    const r = await api.bio_unlock(); b.disabled = false; b.classList.remove("wait");
+    if (r.error) { $("#lk-tip").textContent = `Tocca per riprovare con ${st.bio_name || "Face ID"}`; return $("#l-err").textContent = r.error; }
     S.status = r; enterApp();
   };
   $("#b-pw").onclick = () => renderLogin("", st.utente);
   if (!st.web) $("#b-go").click();     // sul Mac Touch ID si può chiedere subito
 }
+// tornando sull'app dopo un po' (con Face ID attivo) si richiude: mostra subito la schermata di blocco
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !S.status || !S.status.web || !S.data) return;
+  try { const st = await api.status(); if (st && st.bio_locked) { S.status = st; S.data = null; closeModal(); renderLock(); } } catch (e) { }
+});
 async function offerBio() {
   let b; try { b = await api.bio_status(); } catch (e) { return; }
   const key = "bio-proposto:" + (S.status.utente || "");
@@ -1684,7 +1693,7 @@ async function bioCard() {
   c.hidden = false;
   if (!b.available && !b.enabled) { $("#bio-t").textContent = `Questo ${S.status.web ? "dispositivo" : "Mac"} non ha Face ID, Touch ID o impronta attivi.`; $("#bio-go").hidden = true; return; }
   $("#bio-t").innerHTML = b.enabled
-    ? `Attivo: l'app si apre con <b>${esc(b.name)}</b>.${S.status.web ? (b.strong ? " Le chiavi di accesso sono cifrate e si aprono solo con il tuo volto o la tua impronta." : " Questo telefono non permette la cifratura con il volto: Face ID fa da serratura dell'app.") + " Dopo 5 minuti in sottofondo l'app si richiude." : ""}`
+    ? `Attivo: l'app si apre con <b>${esc(b.name)}</b>.${S.status.web ? (b.strong ? " Le chiavi di accesso sono cifrate e si aprono solo con il tuo volto o la tua impronta." : " Questo telefono non permette la cifratura con il volto: Face ID fa da serratura dell'app.") + " Se lasci l'app in sottofondo per più di un minuto, al ritorno si richiude e chiede di nuovo ${esc(b.name)}." : ""}`
     : `Apri l'app con <b>${esc(b.name)}</b> invece di scrivere la password ogni volta. La password resta valida.`;
   $("#bio-go").textContent = b.enabled ? `Disattiva ${b.name}` : `Attiva ${b.name}`;
   $("#bio-go").onclick = async () => {

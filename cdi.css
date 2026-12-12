@@ -462,3 +462,19 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
   #view.enter{animation:vFade .18s ease-out}
 }
 @keyframes vFade{from{opacity:0}to{opacity:1}}
+
+/* schermata di blocco (come Finanze): a tutto schermo, grande pulsante Face ID */
+.lockscr{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--side) 70%,#fff) 0%,var(--side) 55%,color-mix(in srgb,var(--side) 80%,#000) 100%);
+  color:#fff;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));text-align:center}
+.lk-in{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:-6vh}
+.lk-logo{width:84px;height:84px;border-radius:22px;box-shadow:0 10px 30px rgba(0,0,0,.25);margin-bottom:10px}
+.lk-app{margin:0;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+.lk-hi{margin:0 0 34px;font-size:30px;font-weight:800;color:#fff}
+.lk-face{width:104px;height:104px;border-radius:30px;border:0;cursor:pointer;display:grid;place-items:center;color:#fff;
+  background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),0 12px 30px rgba(0,0,0,.18);transition:transform .12s}
+.lk-face:active{transform:scale(.95)}.lk-face svg{width:58px;height:58px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.lk-face.wait{animation:lkPulse 1s ease-in-out infinite}
+@keyframes lkPulse{0%,100%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),0 0 0 0 rgba(255,255,255,.25)}50%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.4),0 0 0 14px rgba(255,255,255,0)}}
+.lk-tip{margin:16px 0 0;font-size:15px;opacity:.9}.lk-err{min-height:1.4em;margin:8px 0 0;color:#FFD6C9;font-size:14px;max-width:300px}
+.lk-pw{position:absolute;bottom:calc(28px + env(safe-area-inset-bottom));border:0;background:none;color:#fff;opacity:.85;font:inherit;font-weight:700;font-size:15px;cursor:pointer;padding:10px 16px}

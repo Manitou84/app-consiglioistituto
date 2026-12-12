@@ -949,7 +949,7 @@
   const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
   const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const rand = n => crypto.getRandomValues(new Uint8Array(n));
-  function bioName() { return /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? "Face ID / Touch ID" : "impronta o volto"; }
+  function bioName() { const u = navigator.userAgent; return /iPhone/.test(u) ? "Face ID" : /iPad|Macintosh/.test(u) ? "Touch ID o Face ID" : "impronta o volto"; }
   async function bioAvailable() {
     try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
     catch (e) { return false; }
@@ -1025,12 +1025,12 @@
 
   window.WEBAPI = API;
   // sincronizza da solo: all'apertura, ogni minuto con l'app aperta, e quando si torna sull'app
-  // con Face ID attivo, se l'app resta in sottofondo più di 5 minuti si richiude
+  // con Face ID attivo, se l'app resta in sottofondo più di un minuto si richiude (come l'app Finanze)
   let hiddenAt = 0;
   setInterval(() => { if (document.visibilityState === "visible") { syncSafely(); reportUse(); } }, 60000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-    if (DB.bio && unlocked && hiddenAt && Date.now() - hiddenAt > 5 * 60000) {
+    if (DB.bio && unlocked && hiddenAt && Date.now() - hiddenAt > 60000) {
       unlocked = false;
       if (DB.bio.prf) { DB.session = null; bioKey = null; }
     }
