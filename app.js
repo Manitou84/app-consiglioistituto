@@ -336,9 +336,9 @@ const HELP = {
   riepilogo: { t: "Riepilogo", h: `<p>A che punto siamo nella stanza scelta nel menu a destra: cosa è fatto, in corso, da fare e in ritardo, l'avanzamento di ciascuno e le prossime scadenze.</p>
     <p class="hint">Conta solo quello che puoi vedere: le stanze di cui non fai parte non entrano nei numeri.</p>` },
   documenti: { t: "Documenti", h: `<p>L’archivio dei PDF del Consiglio, ordinati per anno e mese.</p>
-    <ol><li><b>Carica PDF</b>: scegli uno o più file; l’app legge il testo e propone titolo, tipo, data, protocollo e tag. Controlla e salva.</li>
+    <ol><li><b>Carica PDF</b> (solo amministratore): scegli uno o più file; l’app legge il testo e propone titolo, tipo, data, protocollo e tag. Controlla e salva.</li>
       <li>Cerca una parola (anche dentro il testo dei PDF) o tocca un tag per filtrare.</li>
-      <li>Tocca un documento per aprirlo. I tuoi documenti li puoi modificare o eliminare; l’amministratore può farlo su tutti.</li></ol>` },
+      <li>Tocca un documento per aprirlo. I documenti li carica, corregge ed elimina solo l’amministratore, così non ci sono doppioni.</li></ol>` },
   varie: { t: "Varie ed eventuali", h: `<p>Il canovaccio degli argomenti da portare al prossimo Consiglio d’Istituto.</p>
     <ol><li>È un blocco appunti comune: tutti possono aggiungere un argomento, correggerlo, riordinarlo o toglierlo.</li>
       <li>Quando l’amministratore carica la convocazione, l’elenco si collega da solo a quella seduta (lo vedi anche dentro la riunione).</li>
@@ -928,10 +928,10 @@ async function viewDocumenti(reload = true) {
       <span class="doc-b"><span class="doc-t"><span class="dtipo t-${esc(d.tipo.toLowerCase())}">${esc(d.tipo)}</span><b>${esc(d.titolo)}</b></span>
       <span class="doc-m">${rtag(d.stanza_id)}${d.prot ? `<span>prot. ${esc(d.prot)}</span>` : ""}${d.caricato_da ? `<span>da ${esc(memberName(d.caricato_da))}</span>` : ""}${d.kb ? `<span>${d.kb > 1024 ? (d.kb / 1024).toFixed(1) + " MB" : d.kb + " KB"}</span>` : ""}
         ${tg.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</span></span></button>
-      ${isAdmin() || d.caricato_da === me() ? `<button type="button" class="btn link" data-dedit="${d.id}">Modifica</button>` : ""}</div>`; };
+      ${isAdmin() ? `<button type="button" class="btn link" data-dedit="${d.id}">Modifica</button>` : ""}</div>`; };
   $("#view").innerHTML = `
     <div class="doc-top"><input type="search" id="doc-q" placeholder="Cerca nei documenti, anche dentro il testo…" value="${esc(DOCS.q)}" aria-label="Cerca nei documenti">
-      ${me() ? `<button type="button" class="btn primary" id="doc-up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/></svg>Carica PDF</button>` : ""}</div>
+      ${isAdmin() ? `<button type="button" class="btn primary" id="doc-up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/></svg>Carica PDF</button>` : ""}</div>
     ${allTags.length || tipi.length > 1 ? `<div class="doc-filters">
       ${tipi.length > 1 ? `<select id="doc-tipo" aria-label="Tipo"><option value="">Tutti i tipi</option>${tipi.map(t => `<option${t === DOCS.tipo ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
       ${allTags.map(t => `<button type="button" class="tag tagf${DOCS.tags.includes(t) ? " on" : ""}" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}
@@ -940,7 +940,7 @@ async function viewDocumenti(reload = true) {
     ${DOCS.tl && vis.length ? timelineHtml(vis.map(d => ({ data: d.data_doc, titolo: d.titolo, tipo: "doc-" + d.tipo.toLowerCase(), open: `data-dopen="${d.id}"`,
         sotto: `<span class="dtipo t-${esc(d.tipo.toLowerCase())}">${esc(d.tipo)}</span>${rtag(d.stanza_id)}${parseTags(d.tags).map(t => `<span class="tag">${esc(t)}</span>`).join("")}` }))) : ""}
     ${DOCS.tl && vis.length ? "" : anni.map(y => `<div class="doc-y"><h2>${y}</h2>${Object.keys(gruppi[y]).sort().reverse().map(m => `<div class="card doc-mon"><h3>${MESI[+m - 1]} ${y} <small>${gruppi[y][m].length}</small></h3>${gruppi[y][m].map(riga).join("")}</div>`).join("")}</div>`).join("")
-      || `<div class="card"><p class="muted" style="margin:0">${DOCS.list.length ? "Nessun documento con questi filtri." : DOCS.q ? "Nessun documento trovato." : "L’archivio è vuoto: carica il primo PDF con «Carica PDF»."}</p></div>`}`;
+      || `<div class="card"><p class="muted" style="margin:0">${DOCS.list.length ? "Nessun documento con questi filtri." : DOCS.q ? "Nessun documento trovato." : isAdmin() ? "L’archivio è vuoto: carica il primo PDF con «Carica PDF»." : "L’archivio è ancora vuoto: i documenti li carica l’amministratore."}</p></div>`}`;
   let tmr; const inp = $("#doc-q");
   inp.oninput = () => { clearTimeout(tmr); tmr = setTimeout(async () => { DOCS.q = inp.value; const pos = inp.selectionStart; await viewDocumenti(true); const n = $("#doc-q"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 350); };
   if ($("#doc-up")) $("#doc-up").onclick = caricaDocumenti;
@@ -1002,6 +1002,12 @@ function schedaDocumento(file, d) {
       const r = await api.doc_delete(d.id); if (r.error) return $("#dc-err").textContent = r.error; closeModal(); toast("Documento eliminato"); DOCS.list = null; viewDocumenti(true); resolve(true); };
     $("#mform").onsubmit = async e => { e.preventDefault(); if ($("#dc-ti").value.trim()) add($("#dc-ti").value);
       const meta = { titolo: $("#dc-t").value, tipo: $("#dc-tipo").value, data_doc: $("#dc-d").value, prot: $("#dc-p").value, tags };
+      if (file) {   // doppioni: stesso protocollo, oppure stesso titolo e stessa data, oppure stesso file
+        const norm = x => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
+        const dup = (DOCS.list || []).find(x => (meta.prot && norm(x.prot) === norm(meta.prot)) || (norm(x.titolo) === norm(meta.titolo) && x.data_doc === meta.data_doc)
+          || (x.nome_file && x.nome_file === file.nome_file && Math.abs((x.kb || 0) - Math.round(file.b64.length * 3 / 4 / 1024)) <= 1));
+        if (dup && !confirm(`Sembra già in archivio:\n«${dup.titolo}» del ${dup.data_doc.split("-").reverse().join("/")}${dup.prot ? " (prot. " + dup.prot + ")" : ""}.\n\nVuoi caricarlo lo stesso?`)) return;
+      }
       const b = $("#mform button.primary"); b.disabled = true; b.textContent = file ? "Carico…" : "Salvo…";
       const r = file ? await api.doc_upload(file.b64, { ...meta, stanza_id: $("#dc-r").value, testo: file.testo, nome_file: file.nome_file }) : await api.doc_update(d.id, meta);
       if (r.error) { b.disabled = false; b.textContent = "Riprova"; return $("#dc-err").textContent = r.error; }
@@ -1177,6 +1183,7 @@ function schedaPlesso(p) {
    «Cosa abbiamo fatto quest'anno»: i momenti salienti da settembre a giugno
    ========================================================================== */
 async function openAnno(anno) {
+  if (!isAdmin()) return;   // «Cosa abbiamo fatto quest'anno» lo vede solo l'amministratore
   anno = anno || annoScol();
   const y0 = +anno.slice(0, 4), da = `${y0}-09-01`, a = `${y0 + 1}-06-30`, dentro = d => d && d >= da && d <= a;
   modal(`<p class="muted">Raccolgo i momenti dell’anno…</p>`);
@@ -1345,8 +1352,8 @@ function viewRiepilogo() {
   const recent = done.filter(a => a.completata_il).sort((a, b) => b.completata_il.localeCompare(a.completata_il)).slice(0, 6);
   $("#view").innerHTML = `
     ${r ? `<p class="muted" style="margin:-6px 0 14px">${esc(r.nome)}${r.descrizione ? " · " + esc(r.descrizione) : ""} · ${r.membri.length} ${r.membri.length === 1 ? "membro" : "membri"}</p>` : `<p class="muted" style="margin:-6px 0 14px">Tutte le tue stanze. Scegline una nel menu a destra per vedere solo quella.</p>`}
-    <button type="button" class="anno-btn" id="anno-btn"><span class="anno-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg></span>
-      <span><b>Cosa abbiamo fatto quest’anno</b><small>I momenti salienti da settembre a giugno, da rivedere o stampare</small></span><span class="anno-go" aria-hidden="true">›</span></button>
+    ${isAdmin() ? `<button type="button" class="anno-btn" id="anno-btn"><span class="anno-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg></span>
+      <span><b>Cosa abbiamo fatto quest’anno</b><small>I momenti salienti da settembre a giugno, da rivedere o stampare</small></span><span class="anno-go" aria-hidden="true">›</span></button>` : ""}
     <section class="hn-kpis">
       <div class="card hn-saldo"><span class="lbl">Fatte</span><span class="big num">${done.length}</span><span class="note"><span class="chipy">${acts.length ? Math.round(done.length / acts.length * 100) : 0}%</span>di ${acts.length} attività</span></div>
       <div class="card"><span class="lbl">In corso</span><span class="big num">${prog.length}</span><span class="note">qualcuno ci sta lavorando</span></div>
@@ -1537,7 +1544,7 @@ const GUIDE = [
       : "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Scegli nel menu a destra quale stanza guardare.", i: "stanze" },
   { t: "Riunioni", d: "In Calendario › Riunioni trovi le prossime riunioni con l’ordine del giorno e l’archivio di quelle passate, con decisioni e verbale. Puoi vederle anche come linea del tempo.", i: "calendario" },
   { t: "Attività e follow-up", d: "Con «+ Nuova attività» crei un compito, gli dai una data e lo assegni a qualcuno. Aprilo per commentare o aggiungere i follow-up, i piccoli passi. Quello che tocca a te lo trovi sempre in «" + (TEL ? "Mie" : "Le mie attività") + "».", i: "attivita" },
-  { t: "Documenti e Varie", d: "In Documenti c’è l’archivio dei PDF, ordinato per mese: chiunque può caricarne. In Calendario › Varie proponi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
+  { t: "Documenti e Varie", d: "In Documenti c’è l’archivio dei PDF del consiglio, ordinato per mese. In Calendario › Varie proponi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
 ];
 async function welcome() {
   const u = S.status.utente || "";

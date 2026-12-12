@@ -143,7 +143,7 @@
     if (!me()) return { error: "Non sei collegato" };
     let r; try { r = await select("documenti", { select: "path,caricato_da", id: "eq." + id }, await token()); } catch (e) { return net(e) || upd4(e); }
     if (!r[0]) return { error: "Documento non trovato" };
-    if (!isAdmin() && r[0].caricato_da !== me()) return { error: "Puoi modificare solo i documenti caricati da te" };
+    if (!isAdmin()) return { error: "I documenti li modifica solo l'amministratore" };
     return r[0];
   }
   const who = () => (DB.me && (DB.me.nome || DB.me.email)) || "Telefono";
@@ -644,7 +644,7 @@
     async open_mail(subject, body) { location.href = "mailto:?subject=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(body || ""); return { ok: true }; },
     // convocazione in PDF (solo amministratore): il testo si estrae qui nel telefono, il file non va da nessuna parte
     async pdf_text(b64) {
-      if (!me()) return { error: "Non sei collegato" };
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
       let data; try { data = Uint8Array.from(atob(b64 || ""), c => c.charCodeAt(0)); } catch (e) { return { error: "File non valido" }; }
       if (data.length > 15 * 1024 * 1024) return { error: "Il PDF è troppo grande (massimo 15 MB)" };
       if (String.fromCharCode(...data.slice(0, 4)) !== "%PDF") return { error: "Il file non sembra un PDF" };
@@ -708,7 +708,7 @@
       try { return { docs: await select("documenti", params, await token()) }; } catch (e) { return net(e) || upd4(e); }
     },
     async doc_upload(b64, meta) {
-      if (!me()) return { error: "Non sei collegato" };
+      if (!isAdmin()) return { error: "I documenti li carica l'amministratore" };
       meta = meta || {};
       let data; try { data = Uint8Array.from(atob(b64 || ""), c => c.charCodeAt(0)); } catch (e) { return { error: "File non valido" }; }
       if (String.fromCharCode(...data.slice(0, 4)) !== "%PDF") return { error: "Il file non sembra un PDF" };
