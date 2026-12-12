@@ -266,7 +266,9 @@
     DB.t[table][data.id] = row;
   }
   const guard = () => DB.session ? null : { error: "Non sei collegato" };
-  const roomOk = id => { const r = DB.t.stanze[id]; return r && !r.deleted_at && !r.archiviata; };
+  // si scrive solo nella Generale e nelle stanze di cui si fa parte (leggere, invece, possono tutti)
+  const roomOk = id => { const r = DB.t.stanze[id]; if (!r || r.deleted_at || r.archiviata) return false;
+    return !!(r.generale || isAdmin() || Object.values(DB.t.stanza_membri).some(x => x.stanza_id === id && x.membro_id === me() && !x.deleted_at)); };
 
   /* ---------- messaggi per WhatsApp (uguali al Mac) ---------- */
   function appLink() { return DB.appLink || (location.origin + location.pathname.replace(/index\.html$/, "")); }

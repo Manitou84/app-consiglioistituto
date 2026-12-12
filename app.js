@@ -54,13 +54,13 @@ const SECTIONS = [
     ["utenti", "Gestione", [["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"], ["copia", "Copia di sicurezza"]]]] },
 ];
 const ADMIN_TABS = ["utenti", "statistiche", "idee", "copia"];
-// App da telefono (web): menu raggruppato — Mie · Calendario · Documenti · Lavori · Altro. Sul Mac resta com'è.
+// App da telefono (web): menu raggruppato — Mie · Agenda · Documenti · Gruppo · Menu. Sul Mac resta com'è.
 if (window.WEBAPI) {
   const cal = SECTIONS.find(g => g.id === "calendario"); cal.tabs = cal.tabs.filter(t => t[0] !== "documenti");
   const i = SECTIONS.findIndex(g => g.id === "attivita");
   SECTIONS.splice(i, 3,
     { id: "documenti", label: "Documenti", short: "Documenti", icon: "documenti", tabs: [["documenti", "Archivio"]] },
-    { id: "lavori", label: "Lavori", short: "Lavori", icon: "attivita", tabs: [["attivita", "Attività"], ["riepilogo", "Riepilogo"], ["stanze", "Stanze"]] });
+    { id: "lavori", label: "Gruppo", short: "Gruppo", icon: "attivita", tabs: [["attivita", "Attività"], ["riepilogo", "Riepilogo"], ["stanze", "Stanze"]] });
 }
 const sectionOf = v => SECTIONS.find(g => g.tabs.some(t => t[0] === v || (t[2] || []).some(x => x[0] === v))) || SECTIONS[0];
 const gruppoDi = (sec, v) => sec.tabs.find(t => t[0] === v && !t[2]) || sec.tabs.find(t => (t[2] || []).some(x => x[0] === v)) || sec.tabs.find(t => t[0] === v);
@@ -108,6 +108,8 @@ const memberName = id => { const m = memberById(id); return m ? m.nome : "—"; 
 const rooms = () => (S.data && S.data.rooms) || [];
 const roomById = id => rooms().find(r => r.id === id);
 const openRooms = () => rooms().filter(r => !r.archiviata);
+const writeRooms = () => openRooms().filter(r => r.mia || isAdmin());   // tutti vedono tutto, si scrive solo nelle proprie stanze
+const puoScrivere = room => !!(room && !room.archiviata && (room.mia || isAdmin()));
 const initials = n => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
 function av(id, big) { const m = memberById(id); if (!m) return ""; return `<span class="av${big ? " lg" : ""}" style="background:${m.colore || "#5C6470"}" title="${esc(m.nome)}">${esc(initials(m.nome))}</span>`; }
 function rtag(id) { const r = roomById(id); if (!r) return ""; return `<span class="rtag" style="background:${r.colore}22"><i class="rdot" style="background:${r.colore}"></i>${esc(r.nome)}</span>`; }
@@ -355,7 +357,7 @@ const HELP = {
       <li>Nella finestra dell'attività cambi lo stato, aggiungi follow-up (piccoli passi, ognuno con chi e quando) e scrivi commenti.</li>
       <li>L'attività la può eliminare solo chi l'ha creata o l'amministratore.</li></ol>` },
   riepilogo: { t: "Riepilogo", h: `<p>A che punto siamo nella stanza scelta nel menu a destra: cosa è fatto, in corso, da fare e in ritardo, l'avanzamento di ciascuno e le prossime scadenze.</p>
-    <p class="hint">Conta solo quello che puoi vedere: le stanze di cui non fai parte non entrano nei numeri.</p>` },
+    <p class="hint">Conta il lavoro di tutte le stanze: tutti vedono tutto, così il gruppo resta allineato.</p>` },
   documenti: { t: "Documenti", h: `<p>L’archivio dei PDF del Consiglio, ordinati per anno e mese.</p>
     <ol><li><b>Carica PDF</b> (solo amministratore): scegli uno o più file; l’app legge il testo e propone titolo, tipo, data, protocollo e tag. Controlla e salva.</li>
       <li>Cerca una parola (anche dentro il testo dei PDF) o tocca un tag per filtrare.</li>
@@ -373,9 +375,9 @@ const HELP = {
   appinfo: { t: "App", h: `<p>Come usare l’app anche su tablet o PC, rivedere la guida e le novità, sincronizzare a mano e controllare la versione.</p>` },
   guida: { t: "Guida", h: `<p>Le domande più comuni su come si usa l’app, con risposte brevi. Tocca una domanda per aprirla.</p>` },
   copia: { t: "Copia di sicurezza", h: `<p>Solo per l’amministratore: scarica in un file zip tutti i dati e i PDF dell’app. Le password non ci sono mai.</p>` },
-  stanze: { t: "Stanze", h: `<p>Ogni tema ha il suo spazio. Nella <b>Generale</b> c'è tutto il gruppo; le altre stanze le vedono solo i loro membri.</p>
+  stanze: { t: "Stanze", h: `<p>Ogni tema ha il suo spazio. Nella <b>Generale</b> scrive tutto il gruppo; nelle altre scrivono i loro membri. Leggere, invece, possono tutti.</p>
     <ol><li>Le stanze le crea l'amministratore, che sceglie chi ne fa parte e può archiviarle quando il tema è chiuso (lo storico resta).</li>
-      <li>Chi viene tolto da una stanza smette subito di vederla, anche su questo Mac.</li></ol>` },
+      <li>Chi non fa parte di una stanza la vede in sola lettura: non può aggiungere attività, commenti o follow-up.</li></ol>` },
   impostazioni: { t: "Profilo e programma", h: `<p>La tua password, l'aspetto del programma, la sincronizzazione e gli aggiornamenti.</p>
     <ol><li><b>Aggiorna programma…</b>: scegli lo zip nuovo (consiglio-istituto-mac.zip), il programma si aggiorna, mostra la barra di avanzamento e si riapre da solo.</li>
       <li><b>Aiuto</b> in fondo: come collegare Supabase la prima volta.</li></ol>` },
@@ -613,11 +615,11 @@ const memberOptions = (sel, roomId, emptyLabel = "Nessuno") => {
 };
 
 function openActivityForm(a, preset) {
-  const x = a || Object.assign({ tipo: "attivita", stato: "da_fare", stanza_id: S.room || (openRooms().find(r => r.generale) || openRooms()[0] || {}).id }, preset || {});
+  const x = a || Object.assign({ tipo: "attivita", stato: "da_fare", stanza_id: (puoScrivere(roomById(S.room)) && S.room) || (writeRooms().find(r => r.generale) || writeRooms()[0] || {}).id }, preset || {});
   modal(`<h2>${a ? "Modifica" : "Nuova"} ${a ? TIPO_LABEL[x.tipo].toLowerCase() : "attività"}</h2>
     <div class="f"><span>Tipo</span><div class="seg" id="t-seg">${Object.entries(TIPO_LABEL).map(([k, l]) => `<button type="button" data-t="${k}">${l}</button>`).join("")}</div></div>
     <label class="f"><span>Titolo</span><input type="text" id="a-tit" value="${esc(x.titolo || "")}" maxlength="200" required></label>
-    <div class="row2"><label class="f"><span>Stanza</span><select id="a-room">${openRooms().map(r => `<option value="${r.id}"${r.id === x.stanza_id ? " selected" : ""}>${esc(r.nome)}</option>`).join("")}</select></label>
+    <div class="row2"><label class="f"><span>Stanza</span><select id="a-room">${writeRooms().map(r => `<option value="${r.id}"${r.id === x.stanza_id ? " selected" : ""}>${esc(r.nome)}</option>`).join("")}</select></label>
       <label class="f" id="a-who-f"><span>Responsabile</span><select id="a-who">${memberOptions(x.assegnata_a, x.stanza_id)}</select></label></div>
     <div class="row2"><label class="f"><span id="a-day-l">Entro il</span><input type="date" id="a-day" value="${esc(x.giorno || "")}"></label>
       <label class="f" id="a-ora-f"><span>Ora</span><input type="time" id="a-ora" value="${esc(x.ora || "")}"></label>
@@ -711,7 +713,7 @@ function endTime(ora, mins) { const mm = /^(\d{1,2}):(\d{2})/.exec(ora || ""); i
 const hasVerbale = a => { const o = parseOdg(a.odg); return o.presenti.length > 0 || o.punti.some(p => p.d); };
 function odgHtml(a) {
   const o = parseOdg(a.odg), p = o.punti, tot = p.reduce((s, x) => s + (x.min || 0), 0), end = endTime(a.ora, tot);
-  const room = roomById(a.stanza_id), canWrite = room && !room.archiviata, vb = hasVerbale(a);
+  const room = roomById(a.stanza_id), canWrite = puoScrivere(room), vb = hasVerbale(a);
   if (!p.length) return canWrite ? `<div class="ad-sec">Ordine del giorno</div><p class="hint" style="margin:0 0 6px">Ancora da preparare. <button type="button" class="btn link" id="odg-add-btn">Scrivi l'ordine del giorno</button></p>` : "";
   return `<div class="ad-sec">${vb ? "Ordine del giorno e verbale" : "Ordine del giorno"}${tot ? ` · ${durata(tot)}${end ? `, fine verso le ${end}` : ""}` : ""}</div>
     ${o.presenti.length ? `<p class="vb-pres"><b>Presenti:</b> ${o.presenti.map(id => esc(memberName(id))).join(", ")}</p>` : ""}
@@ -1352,9 +1354,9 @@ function viewRiunioni() {
 }
 
 async function openActivity(a) {
-  const room = roomById(a.stanza_id), canWrite = room && !room.archiviata;
+  const room = roomById(a.stanza_id), canWrite = puoScrivere(room);
   const f = fupsOf(a.id), cm = await api.comments(a.id);
-  modal(`<div class="ad-top"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${rtag(a.stanza_id)}${room && room.archiviata ? `<span class="badge muted">Stanza archiviata</span>` : ""}<div class="grow"></div>
+  modal(`<div class="ad-top"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${rtag(a.stanza_id)}${room && room.archiviata ? `<span class="badge muted">Stanza archiviata</span>` : room && !canWrite ? `<span class="badge muted" title="Non fai parte di questa stanza: puoi leggere ma non scrivere">Solo lettura</span>` : ""}<div class="grow"></div>
       ${canWrite ? `<button type="button" class="btn" id="ad-edit">Modifica</button>` : ""}<button type="button" class="btn" id="ad-close">Chiudi</button></div>
     <h2 class="ad-title">${esc(a.titolo)}</h2>
     <div class="ad-scroll">
@@ -1502,7 +1504,7 @@ function openRoom(r) {
     <div class="f"><span>Colore</span><div class="swatches">${ROOM_COLORS.map(c => `<button type="button" data-c="${c}" style="background:${c}" aria-label="Colore ${c}"></button>`).join("")}</div></div>
     ${x.generale ? `<p class="hint">Nella stanza Generale ci sono sempre tutti i membri attivi.</p>`
       : `<div class="f"><span>Chi ne fa parte</span><div class="mchk">${activeMembers().map(m => `<label><input type="checkbox" value="${m.id}"${x.membri.includes(m.id) || m.id === me() ? " checked" : ""}${m.id === me() ? " disabled" : ""}> ${av(m.id)} ${esc(m.nome)}${m.id === me() ? " (tu)" : ""}</label>`).join("")}</div></div>
-         <p class="hint">Chi non è nella stanza non la vede proprio, nemmeno nei conteggi. Chi viene tolto smette subito di vederla.</p>`}
+         <p class="hint">Chi non è nella stanza la vede in sola lettura: può seguire il lavoro ma non scrivere.</p>`}
     <p class="err" id="r-err"></p>
     <div class="actions"><div class="grow"></div><button type="button" class="btn" id="r-no">Annulla</button><button class="btn primary">${r ? "Salva" : "Crea stanza"}</button></div>`);
   $("#mform").style.width = "560px";
@@ -1639,10 +1641,9 @@ async function bioCard() {
 const TEL = !!window.WEBAPI;
 const GUIDE = [
   { t: "Benvenuto!", d: "Questa è l’app del gruppo di lavoro del Consiglio d’Istituto. In 6 passi ti mostriamo come funziona: ci vuole un minuto.", i: "logo" },
-  { t: "Il menu", d: TEL ? "In basso trovi tutto: «Mie» (quello che è assegnato a te), Agenda, Documenti, Lavori e «Menu», con impostazioni e informazioni sul CdI (ruoli e plessi). Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni."
+  { t: "Il menu", d: TEL ? "In basso trovi tutto: «Mie» (quello che è assegnato a te), Agenda, Documenti, Gruppo (il lavoro di tutti) e «Menu», con impostazioni e informazioni sul CdI (ruoli e plessi). Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni."
       : "Il menu è a destra: Le mie attività, Agenda, Attività, Riepilogo, Stanze e Impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni.", i: "home" },
-  { t: "Le stanze", d: TEL ? "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Con il pulsante giallo in alto scegli quale stanza guardare."
-      : "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Scegli nel menu a destra quale stanza guardare.", i: "stanze" },
+  { t: "Le stanze", d: (TEL ? "Ogni argomento ha la sua stanza. Con il pulsante giallo in alto scegli quale guardare." : "Ogni argomento ha la sua stanza. Scegli nel menu a destra quale guardare.") + " Tutti vedono tutto, così siamo allineati; si scrive nella «Generale» e nelle stanze di cui si fa parte.", i: "stanze" },
   { t: "Riunioni", d: "In Agenda › Riunioni trovi le prossime riunioni con l’ordine del giorno e l’archivio di quelle passate, con decisioni e verbale. Puoi vederle anche come linea del tempo.", i: "calendario" },
   { t: "Attività e follow-up", d: "Con «+ Nuova attività» crei un compito, gli dai una data e lo assegni a qualcuno. Aprilo per commentare o aggiungere i follow-up, i piccoli passi. Quello che tocca a te lo trovi sempre in «" + (TEL ? "Mie" : "Le mie attività") + "».", i: "attivita" },
   { t: "Documenti e CdI", d: "In Documenti c’è l’archivio dei PDF del consiglio, ordinato per mese. In Agenda › Da portare in CdI (e nella pagina «"+(TEL ? "Mie" : "Le mie attività")+"») scrivi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
