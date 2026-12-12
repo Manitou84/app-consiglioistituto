@@ -1701,7 +1701,7 @@ async function bioCard() {
 // guida al primo accesso: parla del menu che la persona ha davvero davanti (telefono o Mac)
 const TEL = !!window.WEBAPI;
 const GUIDE = [
-  { t: "Benvenuto!", d: "Questa è l’app del gruppo di lavoro del Consiglio d’Istituto: riunioni, documenti, attività e proposte, tutto in un posto. In pochi passi brevi ti mostriamo dove trovare ogni cosa.", i: "logo" },
+  { t: "Benvenuto!", d: "Questa è l’app del gruppo di lavoro del Consiglio d’Istituto: riunioni, documenti, attività e proposte, tutto in un posto. In pochi passi brevi ti faccio vedere dove trovare ogni cosa.", i: "logo" },
   { t: "La barra in basso", d: TEL ? "Cinque tasti: il primo porta il tuo nome (le tue cose), poi Agenda, Documenti, Gruppo e Menu. Dentro ogni sezione, sotto il titolo, ci sono le pillole per passare da una scheda all’altra."
       : "Il menu è a destra: Le mie attività, Agenda, Attività, Riepilogo, Stanze e Impostazioni. Dentro ogni sezione, sotto il titolo, ci sono le pillole per passare da una scheda all’altra.", i: "home", hl: -1 },
   { t: "La tua pagina", d: "Qui trovi quello che tocca a te: attività e piccoli passi assegnati, cosa scade questa settimana e la prossima riunione. C’è anche il riquadro «Da portare in CdI» per proporre un argomento da portare al prossimo consiglio.", i: "home", hl: 0 },
