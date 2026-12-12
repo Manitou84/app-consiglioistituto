@@ -441,3 +441,10 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 .g-art.g0{background:var(--side)}
 .guide p{min-height:calc(1.5em * 5)}   /* tutti i passi alti uguali */
 @media (max-width:820px){.guide p{min-height:calc(1.5em * 6)}}
+@media (max-width:820px){
+  /* barra di stato trasparente: sotto l'ora c'è il colore dell'intestazione, mai una fascia sfumata */
+  html,body{background:var(--side)}
+  .scuola .main{background:var(--bg)}
+  .scuola .top{padding-top:calc(14px + env(safe-area-inset-top))!important}
+  .scuola .top .ideabtn{top:calc(14px + env(safe-area-inset-top))!important}
+}
