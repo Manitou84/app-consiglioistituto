@@ -453,3 +453,12 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
   .scuola .top{padding-top:calc(30px + env(safe-area-inset-top))!important}
   .scuola .top .ideabtn{top:calc(30px + env(safe-area-inset-top))!important}
 }
+@media (max-width:820px){
+  /* la pagina intera non scorre mai: scorre solo il contenuto (evita che la barra in basso «salti») */
+  html,body{height:100%;overflow:hidden;overscroll-behavior:none;position:fixed;inset:0;width:100%}
+  .shell.scuola{height:100dvh!important}
+  .scuola .main{height:100%!important;overflow:hidden}
+  .rside{transform:translateZ(0);will-change:transform}
+  #view.enter{animation:vFade .18s ease-out}
+}
+@keyframes vFade{from{opacity:0}to{opacity:1}}
