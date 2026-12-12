@@ -798,6 +798,32 @@
       try { await update("varie", { id: "eq." + id }, o, await token()); } catch (e) { return net(e) || upd4(e); }
       return { ok: true };
     },
+    /* ---------- Composizione del Consiglio (la modifica solo l'amministratore) ---------- */
+    async consiglio() {
+      if (!DB.session) return { error: "Non sei collegato" };
+      try { return { consiglio: await select("consiglio", { select: "id,mandato,componente,nome,ordine,cariche,membro_id,note", deleted_at: "is.null", order: "ordine.asc,nome.asc", limit: "200" }, await token()) }; }
+      catch (e) { return net(e) || upd4(e); }
+    },
+    async consiglio_save(id, p) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      p = p || {}; const nome = clean(p.nome, 120);
+      if (!nome) return { error: "Scrivi il nome" };
+      if (!["dirigente", "genitore", "docente", "ata"].includes(p.componente)) return { error: "Scegli la componente" };
+      const ok = ["presidente", "vicepresidente", "segretario", "giunta", "garanzia", "gli"], car = {};
+      for (const [k, v] of Object.entries(p.cariche || {})) if (ok.includes(k) && ["proposta", "approvata"].includes(v)) car[k] = v;
+      const row = { nome, componente: p.componente, ordine: Math.max(0, Math.min(1000, parseInt(p.ordine) || 0)), cariche: JSON.stringify(car),
+        membro_id: /^[0-9a-fA-F-]{36}$/.test(p.membro_id || "") ? p.membro_id : null, note: clean(p.note, 300) };
+      try {
+        if (id) await update("consiglio", { id: "eq." + id }, row, await token());
+        else await req("POST", "/rest/v1/consiglio", { body: [{ id: uuid(), ...row }], token: await token(), prefer: "return=minimal" });
+      } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async consiglio_delete(id) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      try { await update("consiglio", { id: "eq." + id }, { deleted_at: nowIso() }, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
     /* ---------- Guida ai plessi: responsabili per anno scolastico ---------- */
     async plessi() {
       if (!DB.session) return { error: "Non sei collegato" };

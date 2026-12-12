@@ -49,7 +49,7 @@ const SECTIONS = [
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
   { id: "impostazioni", label: "Impostazioni", short: "Menu", icon: "impostazioni", tabs: [
     ["impostazioni", "Impostazioni", [["impostazioni", "Account"], ["aspetto", "Colori"], ["appinfo", "App"]]],
-    ["ruoli", "Info CdI", [["ruoli", "Ruoli"], ["plessi", "Plessi"]]],
+    ["consiglio", "Info CdI", [["consiglio", "Consiglio"], ["ruoli", "Ruoli"], ["plessi", "Plessi"]]],
     ["guida", "Guida"],
     ["utenti", "Gestione", [["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"], ["copia", "Copia di sicurezza"]]]] },
 ];
@@ -374,6 +374,10 @@ const HELP = {
       <li><b>Esporta PDF</b> per stamparla o mandarla.</li></ol>` },
   aspetto: { t: "Colori", h: `<p>Scegli la combinazione di colori che preferisci. Vale per te su questo dispositivo; di sera, con la modalità scura, l’app usa la versione scura dello stesso colore.</p>` },
   appinfo: { t: "App", h: `<p>Come usare l’app anche su tablet o PC, rivedere la guida e le novità, sincronizzare a mano e controllare la versione.</p>` },
+  consiglio: { t: "Consiglio d’Istituto", h: `<p>Chi fa parte del Consiglio d’Istituto: il Dirigente (membro di diritto), 8 genitori, 8 docenti e 2 del personale ATA.</p>
+    <ol><li>In alto le cariche: presidente, vicepresidente, segretario, giunta, organo di garanzia, GLI.</li>
+      <li>«In attesa di approvazione» vuol dire che la carica è stata proposta ma non ancora votata in seduta.</li>
+      <li>La pagina la aggiorna solo l’amministratore.</li></ol>` },
   guida: { t: "Guida", h: `<p>Le domande più comuni su come si usa l’app, con risposte brevi. Tocca una domanda per aprirla.</p>` },
   copia: { t: "Copia di sicurezza", h: `<p>Solo per l’amministratore: scarica in un file zip tutti i dati e i PDF dell’app. Le password non ci sono mai.</p>` },
   stanze: { t: "Stanze", h: `<p>Ogni tema ha il suo spazio. Nella <b>Generale</b> scrive tutto il gruppo; nelle altre scrivono i loro membri. Leggere, invece, possono tutti.</p>
@@ -465,7 +469,7 @@ function renderView() {
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(openRooms().length && ["home", "calendario", "agenda", "attivita"].includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida, consiglio: viewConsiglio })[S.view]();
 }
 
 /* ==========================================================================
@@ -1309,6 +1313,60 @@ function viewGuida() {
     <div class="card">${voci.map(item).join("")}</div>
     ${isAdmin() ? `<div class="card" style="margin-top:16px"><h2>Solo per l’amministratore</h2>${admin.map(item).join("")}</div>` : ""}</div>`;
   $("#gd-tour").onclick = () => showGuide();
+}
+
+/* ==========================================================================
+   Composizione del Consiglio d'Istituto: eletti per componente, cariche proposte o approvate
+   ========================================================================== */
+const CARICHE_CDI = [["presidente", "Presidente"], ["vicepresidente", "Vicepresidente"], ["segretario", "Segretario verbalizzante"], ["giunta", "Giunta Esecutiva"], ["garanzia", "Organo di Garanzia"], ["gli", "GLI"]];
+const COMP_CDI = [["dirigente", "Dirigente Scolastico", "membro di diritto"], ["genitore", "Genitori", "8 eletti"], ["docente", "Docenti", "8 eletti"], ["ata", "Personale ATA", "2 eletti"]];
+let CONS = null;
+const caricheDi = r => { try { const x = JSON.parse(r.cariche || "{}"); return x && typeof x === "object" ? x : {}; } catch (e) { return {}; } };
+async function viewConsiglio(reload = true) {
+  if (reload || !CONS) {
+    if (!CONS) $("#view").innerHTML = `<div class="card"><p class="muted">Carico…</p></div>`;
+    const r = await api.consiglio(); if (S.view !== "consiglio") return;
+    if (r.error) { $("#view").innerHTML = `<div class="card"><p class="err">${esc(r.error)}</p></div>`; return; }
+    CONS = r.consiglio || [];
+  }
+  const badge = (k, st) => `<span class="cdi-car ${st === "approvata" ? "ok" : "wait"}">${esc((CARICHE_CDI.find(c => c[0] === k) || [k, k])[1])}${st === "approvata" ? "" : `<small>in attesa di approvazione</small>`}</span>`;
+  const riga = r => { const car = caricheDi(r), io = r.membro_id && r.membro_id === me();
+    return `<div class="cdi-p"><span class="av" style="background:${(memberById(r.membro_id) || {}).colore || "var(--accent)"}">${esc(initials(r.nome))}</span>
+      <div class="cdi-b"><b>${esc(r.nome)}${io ? " <span class=\"muted\">(tu)</span>" : ""}</b>
+        <span class="cdi-cars">${CARICHE_CDI.filter(([k]) => car[k]).map(([k]) => badge(k, car[k])).join("")}${r.note ? `<small class="muted">${esc(r.note)}</small>` : ""}</span></div>
+      ${isAdmin() ? `<button type="button" class="btn link" data-ce="${r.id}">Modifica</button>` : ""}</div>`; };
+  const attesa = CONS.some(r => Object.values(caricheDi(r)).includes("proposta"));
+  // riepilogo delle cariche in alto
+  const chi = k => CONS.filter(r => caricheDi(r)[k]);
+  $("#view").innerHTML = `
+    <div class="card cdi-top"><div><h2 style="margin:0 0 4px">Consiglio d’Istituto ${esc((CONS[0] || {}).mandato || "2026-2029")}</h2>
+      <p class="hint" style="margin:0">${CONS.length} componenti.${attesa ? " Le cariche segnate «in attesa di approvazione» sono state proposte e vanno votate in seduta." : ""}</p></div>
+      ${isAdmin() ? `<button type="button" class="btn" id="ce-new">+ Aggiungi</button>` : ""}</div>
+    <div class="card cdi-cariche">${CARICHE_CDI.map(([k, l]) => `<div><span class="ro-l">${esc(l)}</span><div>${chi(k).map(r => `<span class="cdi-nome">${esc(r.nome)}${caricheDi(r)[k] === "approvata" ? "" : ` <small class="cdi-w">in attesa</small>`}</span>`).join("") || `<span class="muted">—</span>`}</div></div>`).join("")}</div>
+    <div class="cdi-grid">${COMP_CDI.map(([c, l, sub]) => { const l2 = CONS.filter(r => r.componente === c); return l2.length ? `<div class="card"><h2>${esc(l)} <small class="muted">· ${esc(sub)}</small></h2>${l2.map(riga).join("")}</div>` : ""; }).join("")}</div>`;
+  if ($("#ce-new")) $("#ce-new").onclick = () => schedaConsiglio(null);
+  $$("[data-ce]").forEach(b => b.onclick = () => schedaConsiglio(CONS.find(r => r.id === b.dataset.ce)));
+}
+function schedaConsiglio(r) {
+  const car = r ? caricheDi(r) : {};
+  modal(`<h2>${r ? "Modifica componente" : "Nuovo componente"}</h2>
+    <div class="row2"><label class="f"><span>Nome e cognome</span><input type="text" id="ce-n" maxlength="120" value="${esc(r ? r.nome : "")}"></label>
+      <label class="f"><span>Componente</span><select id="ce-c">${COMP_CDI.map(([k, l]) => `<option value="${k}"${r && r.componente === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label></div>
+    <div class="f"><span>Cariche</span><div class="ce-cars">${CARICHE_CDI.map(([k, l]) => `<div class="ce-car"><label><input type="checkbox" data-ck="${k}"${car[k] ? " checked" : ""}> ${esc(l)}</label>
+      <select data-cs="${k}"${car[k] ? "" : " disabled"}><option value="proposta"${car[k] !== "approvata" ? " selected" : ""}>In attesa di approvazione</option><option value="approvata"${car[k] === "approvata" ? " selected" : ""}>Approvata</option></select></div>`).join("")}</div></div>
+    <div class="row2"><label class="f"><span>Usa l’app come</span><select id="ce-m"><option value="">— non usa l’app —</option>${activeMembers().map(m => `<option value="${m.id}"${r && r.membro_id === m.id ? " selected" : ""}>${esc(m.nome)}</option>`).join("")}</select></label>
+      <label class="f"><span>Posizione nell’elenco</span><input type="number" id="ce-o" min="0" max="1000" value="${r ? r.ordine : 30}"></label></div>
+    <label class="f"><span>Nota (facoltativa)</span><input type="text" id="ce-x" maxlength="300" value="${esc(r && r.note || "")}"></label>
+    <p class="err" id="ce-err"></p>
+    <div class="actions">${r ? `<button type="button" class="btn danger" id="ce-del">Togli</button>` : ""}<div class="grow"></div><button type="button" class="btn" id="ce-no">Annulla</button><button class="btn primary">Salva</button></div>`);
+  $("#mform").style.width = "620px";
+  $$("[data-ck]").forEach(c => c.onchange = () => { $(`[data-cs="${c.dataset.ck}"]`).disabled = !c.checked; });
+  $("#ce-no").onclick = closeModal;
+  if ($("#ce-del")) $("#ce-del").onclick = async () => { if (!confirm(`Togliere ${r.nome} dalla composizione del Consiglio?`)) return; const x = await api.consiglio_delete(r.id); if (x.error) return $("#ce-err").textContent = x.error; closeModal(); viewConsiglio(true); };
+  $("#mform").onsubmit = async e => { e.preventDefault(); const cariche = {};
+    $$("[data-ck]").forEach(c => { if (c.checked) cariche[c.dataset.ck] = $(`[data-cs="${c.dataset.ck}"]`).value; });
+    const x = await api.consiglio_save(r ? r.id : null, { nome: $("#ce-n").value, componente: $("#ce-c").value, cariche, membro_id: $("#ce-m").value, ordine: $("#ce-o").value, note: $("#ce-x").value });
+    if (x.error) return $("#ce-err").textContent = x.error; closeModal(); toast("Salvato"); viewConsiglio(true); };
 }
 
 function viewCopia() {
