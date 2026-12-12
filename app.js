@@ -229,7 +229,7 @@ function renderLock(msg) {
       <p class="lk-app">Consiglio d’Istituto</p>
       <h1 class="lk-hi">${nome ? "Ciao " + nome : "Bentornato"}</h1>
       <button type="button" class="lk-face" id="b-go" aria-label="Sblocca con ${bio}">
-        ${/impronta/i.test(st.bio_name || "") ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11c0 3.5-.6 6.4-1.8 8.6M8.6 7.8A4.5 4.5 0 0 1 16.5 11c0 1.6-.1 3.1-.4 4.5M6 10.5a6 6 0 0 1 .9-3.1M18.9 13.6c.1-.9.1-1.7.1-2.6a7 7 0 0 0-10.5-6.1M4.7 15.5c.6-1.4.8-2.9.8-4.5M8.8 20.4c.9-1.7 1.4-3.6 1.6-5.6M15.2 19.6c.3-.9.6-1.8.8-2.8"/></svg>`
+        ${/impronta/i.test(st.bio_name || "") ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 7a8 8 0 0 1 1.1 5v1a6 6 0 0 0 .8 3"/><path d="M8 11a4 4 0 0 1 8 0v1a10.05 10.05 0 0 0 2 6"/><path d="M12 11v2a14 14 0 0 0 2.5 8"/><path d="M8 15a18 18 0 0 0 1.8 6"/><path d="M4.9 19a22 22 0 0 1-.9-7v-1a8 8 0 0 1 12-6.95"/></svg>`
           : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1M15 9v1M12 9v4h-1M9 16c1.6 1.3 4.4 1.3 6 0"/></svg>`}</button>
       <p class="lk-tip" id="lk-tip">Tocca per sbloccare con ${bio}</p>
       <p class="lk-err" id="l-err">${esc(msg || "")}</p>
