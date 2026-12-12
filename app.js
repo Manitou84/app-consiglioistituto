@@ -27,11 +27,11 @@ const SEC_ICONS = {
 };
 const SECTIONS = [
   { id: "home", label: "Le mie attività", short: "Mie", icon: "home", tabs: [["home", "Le mie attività"]] },
-  { id: "calendario", label: "Calendario", short: "Calendario", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Agenda"], ["riunioni", "Riunioni"], ["documenti", "Documenti"]] },
+  { id: "calendario", label: "Calendario", short: "Calendario", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Agenda"], ["riunioni", "Riunioni"], ["varie", "Varie"], ["documenti", "Documenti"]] },
   { id: "attivita", label: "Attività", short: "Attività", icon: "attivita", tabs: [["attivita", "Attività"]] },
   { id: "riepilogo", label: "Riepilogo", short: "Riepilogo", icon: "riepilogo", tabs: [["riepilogo", "Riepilogo"]] },
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
-  { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["ruoli", "Ruoli"], ["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"]] },
+  { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["ruoli", "Ruoli"], ["plessi", "Plessi"], ["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"]] },
 ];
 const ADMIN_TABS = ["utenti", "statistiche", "idee"];
 // App da telefono (web): menu raggruppato — Mie · Calendario · Documenti · Lavori · Altro. Sul Mac resta com'è.
@@ -339,6 +339,15 @@ const HELP = {
     <ol><li><b>Carica PDF</b>: scegli uno o più file; l’app legge il testo e propone titolo, tipo, data, protocollo e tag. Controlla e salva.</li>
       <li>Cerca una parola (anche dentro il testo dei PDF) o tocca un tag per filtrare.</li>
       <li>Tocca un documento per aprirlo. I tuoi documenti li puoi modificare o eliminare; l’amministratore può farlo su tutti.</li></ol>` },
+  varie: { t: "Varie ed eventuali", h: `<p>Il canovaccio degli argomenti da portare al prossimo Consiglio d’Istituto.</p>
+    <ol><li><b>+ Proponi un argomento</b>: chiunque può aggiungere una proposta, con una breve spiegazione. Le tue le puoi modificare o ritirare.</li>
+      <li>L’amministratore sceglie quali portare («Da portare») e in che ordine.</li>
+      <li><b>Esporta PDF</b>: un foglio da stampare con gli argomenti e lo spazio per gli appunti della seduta.</li>
+      <li>Dopo il consiglio, gli argomenti presentati finiscono nell’archivio sotto la data della seduta.</li></ol>` },
+  plessi: { t: "Guida ai plessi", h: `<p>Chi è il riferimento di cosa in ogni plesso: referente, sicurezza, mensa e così via.</p>
+    <ol><li>Scegli l’anno scolastico in alto: ogni anno ha la sua guida.</li>
+      <li>L’amministratore aggiunge e corregge i plessi; a settembre «Prepara…» copia l’anno prima, così si cambia solo quello che è cambiato.</li>
+      <li><b>Esporta PDF</b> per stamparla o mandarla.</li></ol>` },
   stanze: { t: "Stanze", h: `<p>Ogni tema ha il suo spazio. Nella <b>Generale</b> c'è tutto il gruppo; le altre stanze le vedono solo i loro membri.</p>
     <ol><li>Le stanze le crea l'amministratore, che sceglie chi ne fa parte e può archiviarle quando il tema è chiuso (lo storico resta).</li>
       <li>Chi viene tolto da una stanza smette subito di vederla, anche su questo Mac.</li></ol>` },
@@ -422,7 +431,7 @@ function renderView() {
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(openRooms().length && ["home", "calendario", "agenda", "attivita"].includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli, varie: viewVarie, plessi: viewPlessi })[S.view]();
 }
 
 /* ==========================================================================
@@ -919,11 +928,15 @@ async function viewDocumenti(reload = true) {
       ${tipi.length > 1 ? `<select id="doc-tipo" aria-label="Tipo"><option value="">Tutti i tipi</option>${tipi.map(t => `<option${t === DOCS.tipo ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
       ${allTags.map(t => `<button type="button" class="tag tagf${DOCS.tags.includes(t) ? " on" : ""}" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}
       ${DOCS.tags.length || DOCS.tipo ? `<button type="button" class="btn link" id="doc-clear">Togli i filtri</button>` : ""}</div>` : ""}
-    ${anni.map(y => `<div class="doc-y"><h2>${y}</h2>${Object.keys(gruppi[y]).sort().reverse().map(m => `<div class="card doc-mon"><h3>${MESI[+m - 1]} ${y} <small>${gruppi[y][m].length}</small></h3>${gruppi[y][m].map(riga).join("")}</div>`).join("")}</div>`).join("")
+    ${vis.length ? `<div class="arch-h">${vistaSeg("doc-vista", DOCS.tl)}</div>` : ""}
+    ${DOCS.tl && vis.length ? timelineHtml(vis.map(d => ({ data: d.data_doc, titolo: d.titolo, tipo: "doc-" + d.tipo.toLowerCase(), open: `data-dopen="${d.id}"`,
+        sotto: `<span class="dtipo t-${esc(d.tipo.toLowerCase())}">${esc(d.tipo)}</span>${rtag(d.stanza_id)}${parseTags(d.tags).map(t => `<span class="tag">${esc(t)}</span>`).join("")}` }))) : ""}
+    ${DOCS.tl && vis.length ? "" : anni.map(y => `<div class="doc-y"><h2>${y}</h2>${Object.keys(gruppi[y]).sort().reverse().map(m => `<div class="card doc-mon"><h3>${MESI[+m - 1]} ${y} <small>${gruppi[y][m].length}</small></h3>${gruppi[y][m].map(riga).join("")}</div>`).join("")}</div>`).join("")
       || `<div class="card"><p class="muted" style="margin:0">${DOCS.list.length ? "Nessun documento con questi filtri." : DOCS.q ? "Nessun documento trovato." : "L’archivio è vuoto: carica il primo PDF con «Carica PDF»."}</p></div>`}`;
   let tmr; const inp = $("#doc-q");
   inp.oninput = () => { clearTimeout(tmr); tmr = setTimeout(async () => { DOCS.q = inp.value; const pos = inp.selectionStart; await viewDocumenti(true); const n = $("#doc-q"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 350); };
   if ($("#doc-up")) $("#doc-up").onclick = caricaDocumenti;
+  $$("#doc-vista [data-v]").forEach(b => b.onclick = () => { DOCS.tl = b.dataset.v === "1"; viewDocumenti(false); });
   if ($("#doc-tipo")) $("#doc-tipo").onchange = e => { DOCS.tipo = e.target.value; viewDocumenti(false); };
   if ($("#doc-clear")) $("#doc-clear").onclick = () => { DOCS.tags = []; DOCS.tipo = ""; viewDocumenti(false); };
   $$("[data-tag]").forEach(b => b.onclick = () => { const t = b.dataset.tag; DOCS.tags = DOCS.tags.includes(t) ? DOCS.tags.filter(x => x !== t) : [...DOCS.tags, t]; viewDocumenti(false); });
@@ -988,6 +1001,231 @@ function schedaDocumento(file, d) {
   });
 }
 
+
+/* ==========================================================================
+   Stampa in PDF: una pagina pulita, A4, che si stampa o si salva come PDF
+   ========================================================================== */
+function printDoc(titolo, sotto, corpo) {
+  const html = `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>${esc(titolo)}</title><style>
+    @page{size:A4;margin:18mm 16mm}*{box-sizing:border-box}body{font:11.5pt/1.5 -apple-system,"Helvetica Neue",Arial,sans-serif;color:#1E2A26;margin:0}
+    header{border-bottom:3px solid #1F4D3F;padding-bottom:8px;margin-bottom:16px}header small{color:#5C6B65;font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:8.5pt}
+    h1{font-size:19pt;margin:2px 0 2px;color:#1F4D3F}header p{margin:0;color:#5C6B65}h2{font-size:13pt;color:#1F4D3F;margin:18px 0 6px;border-bottom:1px solid #E2D8C3;padding-bottom:3px}
+    h3{font-size:11.5pt;margin:12px 0 4px}ol,ul{margin:4px 0 8px;padding-left:20px}li{margin:3px 0}.m{color:#5C6B65;font-size:9.5pt}.box{border:1px solid #E2D8C3;border-radius:8px;padding:8px 12px;margin:8px 0;break-inside:avoid}
+    .kpi{display:flex;gap:10px;margin:6px 0 4px}.kpi div{flex:1;border:1px solid #E2D8C3;border-radius:8px;padding:8px 10px}.kpi b{display:block;font-size:17pt;color:#C9441F}
+    table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid #EEE6D6;vertical-align:top}th{font-size:9pt;color:#5C6B65;text-transform:uppercase;letter-spacing:.04em}
+    .riga{height:22px;border-bottom:1px dotted #B9AE97}footer{margin-top:22px;color:#8A968F;font-size:8.5pt;border-top:1px solid #E2D8C3;padding-top:6px}
+  </style></head><body><header><small>Consiglio d’Istituto · IC San Martino di Lupari</small><h1>${esc(titolo)}</h1>${sotto ? `<p>${esc(sotto)}</p>` : ""}</header>
+  ${corpo}<footer>Preparato con l’app Consiglio d’Istituto il ${esc(longDate(today()))} ${new Date().getFullYear()}.</footer></body></html>`;
+  const r = api.print_html(html, titolo);
+  if (r && r.then) r.then(x => x && x.error && toast(x.error)); else if (r && r.error) toast(r.error);
+}
+
+/* ==========================================================================
+   Linea del tempo (archivio riunioni e archivio documenti)
+   ========================================================================== */
+// items: [{ data: "aaaa-mm-gg", titolo, sotto, tipo (classe colore), open: attributo data-* già pronto }]
+function timelineHtml(items, vuoto) {
+  if (!items.length) return `<div class="card"><p class="hint" style="margin:0">${esc(vuoto || "Niente da mostrare.")}</p></div>`;
+  const g = {};
+  for (const it of items) { const k = (it.data || "").slice(0, 7) || "0000-00"; (g[k] = g[k] || []).push(it); }
+  return `<div class="tl">${Object.keys(g).sort().reverse().map(k => { const [y, m] = k.split("-");
+    return `<div class="tl-m"><div class="tl-h"><span>${MESI[+m - 1] || ""}</span> ${y}</div>${g[k].sort((a, b) => (b.data || "").localeCompare(a.data || "")).map(it => {
+      const d = it.data ? new Date(it.data + "T12:00:00") : null;
+      return `<button type="button" class="tl-i tl-${esc(it.tipo || "x")}" ${it.open}><i class="tl-dot" aria-hidden="true"></i><span class="tl-d">${d ? `${d.getDate()} ${MESI_BREVI[d.getMonth()]}` : ""}</span>
+        <span class="tl-b"><b>${esc(it.titolo)}</b>${it.sotto ? `<span>${it.sotto}</span>` : ""}</span></button>`; }).join("")}</div>`; }).join("")}</div>`;
+}
+const vistaSeg = (id, tl) => `<div class="seg vista" id="${id}" role="group" aria-label="Vista"><button type="button" data-v="0" class="${tl ? "" : "on"}">Elenco</button><button type="button" data-v="1" class="${tl ? "on" : ""}">Linea del tempo</button></div>`;
+
+/* ==========================================================================
+   Varie ed eventuali: il canovaccio per il prossimo Consiglio d'Istituto
+   ========================================================================== */
+const VARIE_STATI = { proposta: "Proposta", scelta: "Da portare", scartata: "Messa da parte" };
+let VARIE = null;
+async function viewVarie(reload = true) {
+  if (reload || !VARIE) {
+    if (!VARIE) $("#view").innerHTML = `<div class="card"><p class="muted">Carico…</p></div>`;
+    const r = await api.varie(); if (S.view !== "varie") return;
+    if (r.error) { $("#view").innerHTML = `<div class="card"><p class="err">${esc(r.error)}</p></div>`; return; }
+    VARIE = r.varie || [];
+  }
+  const aperte = VARIE.filter(v => v.stato === "proposta" || v.stato === "scelta").sort((a, b) => (a.stato === b.stato ? a.ordine - b.ordine || (a.creato_il || "").localeCompare(b.creato_il || "") : a.stato === "scelta" ? -1 : 1));
+  const scartate = VARIE.filter(v => v.stato === "scartata"), fatte = VARIE.filter(v => v.stato === "presentata");
+  const sedute = {}; for (const v of fatte) (sedute[v.seduta || ""] = sedute[v.seduta || ""] || []).push(v);
+  const nScelte = aperte.filter(v => v.stato === "scelta").length;
+  const riga = (v, i) => { const mio = v.proposto_da === me();
+    return `<div class="vr${v.stato === "scelta" ? " on" : ""}"><div class="vr-n">${v.stato === "scelta" ? i + 1 : "•"}</div>
+      <div class="vr-b"><b>${esc(v.titolo)}</b>${v.testo ? `<p>${esc(v.testo)}</p>` : ""}<span class="vr-m">proposta da ${esc(memberName(v.proposto_da))} · ${relDay((v.creato_il || today()).slice(0, 10))}${v.stato === "scelta" ? ` · <span class="badge ok">Da portare</span>` : ""}</span>
+        ${isAdmin() ? `<div class="vr-a"><div class="seg sm">${Object.entries(VARIE_STATI).map(([k, l]) => `<button type="button" data-vs="${v.id}" data-k="${k}" class="${v.stato === k ? "on" : ""}">${l}</button>`).join("")}</div>
+          ${v.stato === "scelta" ? `<button type="button" class="btn link" data-vu="${v.id}" aria-label="Sposta su">↑</button><button type="button" class="btn link" data-vd="${v.id}" aria-label="Sposta giù">↓</button>` : ""}</div>` : ""}</div>
+      ${mio || isAdmin() ? `<button type="button" class="btn link" data-ve="${v.id}">Modifica</button>` : ""}</div>`; };
+  $("#view").innerHTML = `
+    <div class="card vr-intro"><div><h2 style="margin:0 0 4px">Per il prossimo Consiglio d’Istituto</h2>
+      <p class="hint" style="margin:0">Il canovaccio delle «Varie ed eventuali»: chiunque può proporre un argomento.${isAdmin() ? " Tu scegli quali portare e in che ordine, poi stampi il PDF." : " L’amministratore sceglie quali portare in consiglio."}</p></div>
+      <div class="vr-btns"><button type="button" class="btn primary" id="vr-new">+ Proponi un argomento</button>
+      <button type="button" class="btn" id="vr-pdf">Esporta PDF</button>${isAdmin() && nScelte ? `<button type="button" class="btn" id="vr-done">Segna come presentate…</button>` : ""}</div></div>
+    <div class="card">${aperte.map((v, i) => riga(v, i)).join("") || `<p class="hint" style="margin:0">Ancora nessuna proposta: aggiungi la prima con «Proponi un argomento».</p>`}</div>
+    ${scartate.length && isAdmin() ? `<details class="card vr-old"><summary>Messe da parte (${scartate.length})</summary>${scartate.map(riga).join("")}</details>` : ""}
+    ${fatte.length ? `<div class="card" style="margin-top:16px"><h2>Già presentate in consiglio</h2>${Object.keys(sedute).sort().reverse().map(s => `<h3 class="vr-sed">${s ? "Seduta del " + esc(longDate(s)) + " " + s.slice(0, 4) : "Seduta senza data"}</h3>
+      <ol class="vr-list">${sedute[s].sort((a, b) => a.ordine - b.ordine).map(v => `<li><b>${esc(v.titolo)}</b> <span class="muted">· ${esc(memberName(v.proposto_da))}</span></li>`).join("")}</ol>`).join("")}</div>` : ""}`;
+  $("#vr-new").onclick = () => schedaVarie(null);
+  $("#vr-pdf").onclick = () => {
+    const lista = nScelte ? aperte.filter(v => v.stato === "scelta") : aperte;
+    if (!lista.length) return toast("Non c’è ancora niente da stampare");
+    printDoc("Varie ed eventuali", nScelte ? "Argomenti da portare al prossimo Consiglio d’Istituto" : "Proposte raccolte per il prossimo Consiglio d’Istituto (ancora da scegliere)",
+      `<ol>${lista.map(v => `<li class="box" style="list-style-position:inside"><b>${esc(v.titolo)}</b>${v.testo ? `<div style="white-space:pre-line;margin-top:3px">${esc(v.testo)}</div>` : ""}<div class="m">Proposta da ${esc(memberName(v.proposto_da))}</div>
+        <div class="m" style="margin-top:6px">Note dalla seduta:</div><div class="riga"></div><div class="riga"></div></li>`).join("")}</ol>`);
+  };
+  if ($("#vr-done")) $("#vr-done").onclick = () => {
+    const pros = S.data.activities.filter(a => a.tipo === "riunione" && a.giorno && rnStato(a) !== "annullata").map(a => a.giorno).sort();
+    const sugg = pros.filter(g => g <= today()).pop() || today();
+    modal(`<h2>Segna come presentate</h2><p class="hint">I ${nScelte} argomenti «da portare» passano nell’archivio, sotto la seduta che indichi.</p>
+      <label class="f"><span>Data della seduta del consiglio</span><input type="date" id="vr-sd" value="${sugg}"></label>
+      <p class="err" id="vr-err"></p><div class="actions"><div class="grow"></div><button type="button" class="btn" id="vr-no">Annulla</button><button class="btn primary">Conferma</button></div>`);
+    $("#vr-no").onclick = closeModal;
+    $("#mform").onsubmit = async e => { e.preventDefault(); const sd = $("#vr-sd").value; if (!sd) return $("#vr-err").textContent = "Indica la data";
+      for (const v of aperte.filter(x => x.stato === "scelta")) { const r = await api.varie_admin(v.id, { stato: "presentata", seduta: sd }); if (r.error) return $("#vr-err").textContent = r.error; }
+      closeModal(); toast("Argomenti archiviati sotto la seduta"); viewVarie(true); };
+  };
+  $$("[data-ve]").forEach(b => b.onclick = () => schedaVarie(VARIE.find(v => v.id === b.dataset.ve)));
+  $$("[data-vs]").forEach(b => b.onclick = async () => { const v = VARIE.find(x => x.id === b.dataset.vs), k = b.dataset.k; if (!v || v.stato === k) return;
+    const ord = k === "scelta" ? Math.max(0, ...VARIE.filter(x => x.stato === "scelta").map(x => x.ordine)) + 1 : v.ordine;
+    const r = await api.varie_admin(v.id, { stato: k, ordine: ord }); if (r.error) return toast(r.error); viewVarie(true); });
+  const sposta = async (id, dir) => { const sc = aperte.filter(v => v.stato === "scelta"), i = sc.findIndex(v => v.id === id), j = i + dir; if (j < 0 || j >= sc.length) return;
+    [sc[i], sc[j]] = [sc[j], sc[i]]; for (let k = 0; k < sc.length; k++) if (sc[k].ordine !== k + 1) { const r = await api.varie_admin(sc[k].id, { ordine: k + 1 }); if (r.error) return toast(r.error); }
+    viewVarie(true); };
+  $$("[data-vu]").forEach(b => b.onclick = () => sposta(b.dataset.vu, -1));
+  $$("[data-vd]").forEach(b => b.onclick = () => sposta(b.dataset.vd, 1));
+}
+function schedaVarie(v) {
+  modal(`<h2>${v ? "Modifica la proposta" : "Proponi un argomento"}</h2>
+    <p class="hint" style="margin-top:-6px">Andrà nelle «Varie ed eventuali» del prossimo Consiglio d’Istituto, se l’amministratore la sceglie.</p>
+    <label class="f"><span>Argomento</span><input type="text" id="vr-t" maxlength="200" value="${esc(v ? v.titolo : "")}" placeholder="Es. Orari di uscita del venerdì"></label>
+    <label class="f"><span>Spiegazione (facoltativa)</span><textarea id="vr-x" rows="5" maxlength="4000" placeholder="Cosa chiediamo, perché, eventuali proposte concrete">${esc(v && v.testo || "")}</textarea></label>
+    <p class="err" id="vr-err"></p>
+    <div class="actions">${v ? `<button type="button" class="btn danger" id="vr-del">Ritira</button>` : ""}<div class="grow"></div><button type="button" class="btn" id="vr-no">Annulla</button><button class="btn primary">${v ? "Salva" : "Proponi"}</button></div>`);
+  $("#vr-no").onclick = closeModal; setTimeout(() => $("#vr-t").focus(), 50);
+  if ($("#vr-del")) $("#vr-del").onclick = async () => { if (!confirm("Ritirare questa proposta?")) return; const r = await api.varie_delete(v.id); if (r.error) return $("#vr-err").textContent = r.error; closeModal(); toast("Proposta ritirata"); viewVarie(true); };
+  $("#mform").onsubmit = async e => { e.preventDefault(); const r = await api.varie_save(v ? v.id : null, { titolo: $("#vr-t").value, testo: $("#vr-x").value });
+    if (r.error) return $("#vr-err").textContent = r.error; closeModal(); toast(v ? "Salvato" : "Proposta aggiunta"); viewVarie(true); };
+}
+
+/* ==========================================================================
+   Guida ai plessi: chi è il riferimento di cosa, anno per anno
+   ========================================================================== */
+const annoScol = (d = today()) => { const y = +d.slice(0, 4), m = +d.slice(5, 7); const s = m >= 9 ? y : y - 1; return `${s}/${String(s + 1).slice(2)}`; };
+const annoSucc = a => { const s = +a.slice(0, 4) + 1; return `${s}/${String(s + 1).slice(2)}`; };
+const RUOLI_PLESSO = ["Referente di plesso", "Vice referente", "Referente sicurezza (ASPP)", "Primo soccorso", "Antincendio", "Referente mensa", "Referente inclusione", "Animatore digitale", "Referente bullismo", "Rappresentante dei genitori"];
+let PLESSI = null, PL_ANNO = null;
+async function viewPlessi(reload = true) {
+  if (reload || !PLESSI) {
+    if (!PLESSI) $("#view").innerHTML = `<div class="card"><p class="muted">Carico…</p></div>`;
+    const r = await api.plessi(); if (S.view !== "plessi") return;
+    if (r.error) { $("#view").innerHTML = `<div class="card"><p class="err">${esc(r.error)}</p></div>`; return; }
+    PLESSI = r.plessi || [];
+  }
+  const anni = [...new Set(PLESSI.map(p => p.anno).concat(annoScol()))].sort().reverse();
+  if (!PL_ANNO || !anni.includes(PL_ANNO)) PL_ANNO = anni.includes(annoScol()) && PLESSI.some(p => p.anno === annoScol()) ? annoScol() : (PLESSI[0] ? PLESSI[0].anno : annoScol());
+  const lista = PLESSI.filter(p => p.anno === PL_ANNO).sort((a, b) => a.ordine - b.ordine || a.nome.localeCompare(b.nome, "it"));
+  const resp = p => { try { const x = JSON.parse(p.responsabili || "[]"); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
+  const prec = anni.filter(a => a < PL_ANNO && PLESSI.some(p => p.anno === a))[0];
+  $("#view").innerHTML = `
+    <div class="pl-top"><label class="f" style="margin:0"><span>Anno scolastico</span><select id="pl-anno">${anni.map(a => `<option${a === PL_ANNO ? " selected" : ""}>${a}</option>`).join("")}</select></label>
+      <div class="grow"></div>${lista.length ? `<button type="button" class="btn" id="pl-pdf">Esporta PDF</button>` : ""}
+      ${isAdmin() ? `<button type="button" class="btn" id="pl-nuovo-anno">Prepara il ${annoSucc(anni[0])}</button><button type="button" class="btn primary" id="pl-add">+ Plesso</button>` : ""}</div>
+    ${lista.length ? `<div class="pl-grid">${lista.map(p => `<div class="card pl"><div class="pl-h"><h2>${esc(p.nome)}</h2>${isAdmin() ? `<button type="button" class="btn link" data-pe="${p.id}">Modifica</button>` : ""}</div>
+      ${resp(p).length ? `<dl>${resp(p).map(r => `<dt>${esc(r.ruolo || "")}</dt><dd>${esc(r.nome || "—")}${r.note ? `<small>${esc(r.note)}</small>` : ""}</dd>`).join("")}</dl>` : `<p class="hint" style="margin:0">Responsabili ancora da inserire.</p>`}
+      ${p.note ? `<p class="pl-note">${esc(p.note)}</p>` : ""}</div>`).join("")}</div>`
+      : `<div class="card"><p class="hint" style="margin:0">${isAdmin() ? (prec ? `Per il ${PL_ANNO} non c’è ancora niente: puoi partire dal ${prec} con «Prepara…» oppure aggiungere i plessi uno alla volta.` : "Aggiungi il primo plesso con «+ Plesso»: nome e responsabili.") : "La guida di quest’anno non è ancora pronta."}</p></div>`}`;
+  $("#pl-anno").onchange = e => { PL_ANNO = e.target.value; viewPlessi(false); };
+  if ($("#pl-add")) $("#pl-add").onclick = () => schedaPlesso(null);
+  if ($("#pl-nuovo-anno")) $("#pl-nuovo-anno").onclick = async () => { const da = anni[0], a = annoSucc(da);
+    if (!confirm(`Creo l’anno ${a} copiando plessi e responsabili del ${da}? Poi correggi solo quello che cambia.`)) return;
+    const r = await api.plessi_copia(da, a); if (r.error) return toast(r.error); PL_ANNO = a; toast(`Anno ${a} pronto: ${r.n} plessi copiati`); viewPlessi(true); };
+  $$("[data-pe]").forEach(b => b.onclick = () => schedaPlesso(PLESSI.find(p => p.id === b.dataset.pe)));
+  if ($("#pl-pdf")) $("#pl-pdf").onclick = () => printDoc("Guida ai plessi", `Responsabili e referenti · anno scolastico ${PL_ANNO}`,
+    lista.map(p => `<h2>${esc(p.nome)}</h2><table><tbody>${resp(p).map(r => `<tr><td style="width:42%"><b>${esc(r.ruolo || "")}</b></td><td>${esc(r.nome || "")}${r.note ? `<div class="m">${esc(r.note)}</div>` : ""}</td></tr>`).join("")}</tbody></table>${p.note ? `<p class="m">${esc(p.note)}</p>` : ""}`).join(""));
+}
+function schedaPlesso(p) {
+  let righe = []; try { righe = p ? JSON.parse(p.responsabili || "[]") : RUOLI_PLESSO.slice(0, 3).map(r => ({ ruolo: r, nome: "" })); } catch (e) { }
+  modal(`<h2>${p ? "Modifica plesso" : "Nuovo plesso"} · ${esc(p ? p.anno : PL_ANNO)}</h2>
+    <div class="row2"><label class="f"><span>Nome del plesso</span><input type="text" id="pl-n" maxlength="120" value="${esc(p ? p.nome : "")}" placeholder="Es. Primaria Duca D’Aosta"></label>
+      <label class="f"><span>Posizione nell’elenco</span><input type="number" id="pl-o" min="0" max="1000" value="${p ? p.ordine : (PLESSI || []).filter(x => x.anno === PL_ANNO).length + 1}"></label></div>
+    <div class="f"><span>Responsabili</span><div id="pl-r"></div><datalist id="pl-rl">${RUOLI_PLESSO.map(r => `<option value="${esc(r)}">`).join("")}</datalist>
+      <button type="button" class="btn link" id="pl-r-add">+ Aggiungi una riga</button></div>
+    <label class="f"><span>Note (orari, contatti della segreteria, altro)</span><textarea id="pl-x" rows="3" maxlength="2000">${esc(p && p.note || "")}</textarea></label>
+    <p class="err" id="pl-err"></p>
+    <div class="actions">${p ? `<button type="button" class="btn danger" id="pl-del">Elimina</button>` : ""}<div class="grow"></div><button type="button" class="btn" id="pl-no">Annulla</button><button class="btn primary">Salva</button></div>`);
+  $("#mform").style.width = "640px";
+  const leggi = () => $$("#pl-r .pl-row").map(r => ({ ruolo: $(".pr-r", r).value, nome: $(".pr-n", r).value, note: $(".pr-x", r).value }));
+  const draw = () => { $("#pl-r").innerHTML = righe.map((r, i) => `<div class="pl-row"><input class="pr-r" list="pl-rl" maxlength="80" placeholder="Ruolo" value="${esc(r.ruolo || "")}" aria-label="Ruolo">
+      <input class="pr-n" maxlength="120" placeholder="Nome e cognome" value="${esc(r.nome || "")}" aria-label="Nome"><input class="pr-x" maxlength="160" placeholder="Note (facoltative)" value="${esc(r.note || "")}" aria-label="Note">
+      <button type="button" class="x" data-rm="${i}" aria-label="Togli riga">×</button></div>`).join("");
+    $$("#pl-r [data-rm]").forEach(b => b.onclick = () => { righe = leggi(); righe.splice(+b.dataset.rm, 1); draw(); }); };
+  draw();
+  $("#pl-r-add").onclick = () => { righe = leggi(); righe.push({ ruolo: "", nome: "" }); draw(); $$("#pl-r .pr-r").pop().focus(); };
+  $("#pl-no").onclick = closeModal;
+  if ($("#pl-del")) $("#pl-del").onclick = async () => { if (!confirm(`Eliminare «${p.nome}» dalla guida del ${p.anno}?`)) return; const r = await api.plesso_delete(p.id); if (r.error) return $("#pl-err").textContent = r.error; closeModal(); viewPlessi(true); };
+  $("#mform").onsubmit = async e => { e.preventDefault();
+    const r = await api.plesso_save(p ? p.id : null, { anno: p ? p.anno : PL_ANNO, nome: $("#pl-n").value, ordine: $("#pl-o").value, responsabili: leggi(), note: $("#pl-x").value });
+    if (r.error) return $("#pl-err").textContent = r.error; closeModal(); toast("Salvato"); viewPlessi(true); };
+}
+
+/* ==========================================================================
+   «Cosa abbiamo fatto quest'anno»: i momenti salienti da settembre a giugno
+   ========================================================================== */
+async function openAnno(anno) {
+  anno = anno || annoScol();
+  const y0 = +anno.slice(0, 4), da = `${y0}-09-01`, a = `${y0 + 1}-06-30`, dentro = d => d && d >= da && d <= a;
+  modal(`<p class="muted">Raccolgo i momenti dell’anno…</p>`);
+  const [rd, rv] = await Promise.all([api.docs(""), api.varie()]);
+  const docs = (rd.docs || []).filter(d => dentro(d.data_doc)), varie = (rv.varie || []).filter(v => v.stato === "presentata" && dentro(v.seduta));
+  const acts = S.data.activities.filter(x => !x.deleted_at);
+  const riunioni = acts.filter(x => x.tipo === "riunione" && rnStato(x) === "svolta" && dentro(x.giorno)).sort((p, q) => p.giorno.localeCompare(q.giorno));
+  const decisioni = riunioni.flatMap(r => parseOdg(r.odg).punti.filter(p => p.d).map(p => ({ r, p })));
+  const fatte = acts.filter(x => x.tipo !== "riunione" && x.stato === "fatto" && dentro((x.completata_il || x.giorno || "").slice(0, 10)));
+  const chiave = docs.filter(d => ["Delibera", "Verbale", "Convocazione", "Regolamento", "Bilancio"].includes(d.tipo));
+  // momenti salienti mese per mese (da settembre a giugno)
+  const mesi = []; for (let i = 0; i < 10; i++) { const m = (8 + i) % 12, y = y0 + (8 + i >= 12 ? 1 : 0); mesi.push(`${y}-${String(m + 1).padStart(2, "0")}`); }
+  const momenti = mesi.map(k => {
+    const ev = [];
+    for (const r of riunioni.filter(r => r.giorno.startsWith(k))) { const o = parseOdg(r.odg), dec = o.punti.filter(p => p.d);
+      ev.push({ t: "riu", x: `${r.titolo}`, s: dec.length ? dec.slice(0, 2).map(p => `${p.t}: ${p.d}`).join(" · ") + (dec.length > 2 ? ` (e altre ${dec.length - 2} decisioni)` : "") : `${o.punti.length} punti all’ordine del giorno` }); }
+    for (const v of varie.filter(v => v.seduta.startsWith(k))) ev.push({ t: "var", x: `Portato in consiglio: ${v.titolo}`, s: `proposto da ${memberName(v.proposto_da)}` });
+    for (const d of chiave.filter(d => d.data_doc.startsWith(k))) ev.push({ t: "doc", x: `${d.tipo}: ${d.titolo}`, s: d.prot ? `prot. ${d.prot}` : "" });
+    for (const x of fatte.filter(x => (x.completata_il || x.giorno || "").startsWith(k))) ev.push({ t: "att", x: `Fatto: ${x.titolo}`, s: x.assegnata_a ? memberName(x.assegnata_a) : "" });
+    return { k, ev };
+  }).filter(m => m.ev.length);
+  const finito = today() > a, anni = [...new Set([annoScol(), ...acts.filter(x => x.giorno).map(x => annoScol(x.giorno))])].sort().reverse();
+  const nomeMese = k => MESI[+k.slice(5, 7) - 1] + " " + k.slice(0, 4);
+  modal(`<div class="ad-top"><span class="tipo">Il nostro anno</span><div class="grow"></div>
+      <select id="an-sel" aria-label="Anno scolastico">${anni.map(x => `<option${x === anno ? " selected" : ""}>${x}</option>`).join("")}</select>
+      <button type="button" class="btn" id="an-pdf">Esporta PDF</button><button type="button" class="btn" id="an-x">Chiudi</button></div>
+    <h2 class="ad-title">Cosa abbiamo fatto ${finito ? "nel" : "quest’anno,"} ${anno}</h2>
+    <div class="ad-scroll">
+    <p class="hint" style="margin-top:-4px">Da settembre a giugno${finito ? "" : ", fino a oggi"}: le riunioni svolte, le decisioni, i documenti e le attività concluse${S.room ? "" : " in tutte le tue stanze"}.</p>
+    <div class="an-kpi"><div><b>${riunioni.length}</b><span>riunioni</span></div><div><b>${decisioni.length}</b><span>decisioni</span></div><div><b>${fatte.length}</b><span>attività concluse</span></div><div><b>${docs.length}</b><span>documenti</span></div></div>
+    ${momenti.length ? momenti.map(m => `<div class="an-m"><h3>${nomeMese(m.k)}</h3>${m.ev.map(e => `<div class="an-e an-${e.t}"><i aria-hidden="true"></i><div><b>${esc(e.x)}</b>${e.s ? `<span>${esc(e.s)}</span>` : ""}</div></div>`).join("")}</div>`).join("")
+      : `<div class="card"><p class="hint" style="margin:0">Per ora non c’è ancora niente da raccontare in questo anno: le riunioni svolte, i documenti e le attività concluse compariranno qui.</p></div>`}
+    </div>`);
+  $("#mform").style.width = "720px"; $("#mform").classList.add("an");
+  $("#an-x").onclick = closeModal;
+  $("#an-sel").onchange = e => openAnno(e.target.value);
+  $("#an-pdf").onclick = () => printDoc(`Cosa abbiamo fatto · ${anno}`, `Il gruppo di lavoro del Consiglio d’Istituto, da settembre a giugno`,
+    `<div class="kpi"><div><b>${riunioni.length}</b>riunioni</div><div><b>${decisioni.length}</b>decisioni</div><div><b>${fatte.length}</b>attività concluse</div><div><b>${docs.length}</b>documenti</div></div>
+     ${momenti.map(m => `<h2 style="text-transform:capitalize">${nomeMese(m.k)}</h2><ul>${m.ev.map(e => `<li><b>${esc(e.x)}</b>${e.s ? `<div class="m">${esc(e.s)}</div>` : ""}</li>`).join("")}</ul>`).join("") || "<p>Ancora niente da raccontare.</p>"}`);
+}
+
+/* ==========================================================================
+   Copia di sicurezza (solo amministratore)
+   ========================================================================== */
+async function faiBackup(btn) {
+  const lab = btn.textContent; btn.disabled = true; btn.textContent = "Preparo la copia…";
+  const r = await api.backup(t => { btn.textContent = t; });
+  btn.disabled = false; btn.textContent = lab;
+  if (r.error) return toast(r.error);
+  toast(r.path ? "Copia salvata nella cartella Download" : `Copia scaricata (${r.kb > 1024 ? (r.kb / 1024).toFixed(1) + " MB" : r.kb + " KB"})`);
+}
+
 /* ---------- archivio delle riunioni ---------- */
 function viewRiunioni() {
   const q = (S.rq || "").trim().toLowerCase(), t = today();
@@ -1002,7 +1240,13 @@ function viewRiunioni() {
   $("#view").innerHTML = `<div class="rn-top"><input type="search" id="rn-q" placeholder="Cerca nelle riunioni: titolo, punti, decisioni…" value="${esc(S.rq || "")}" aria-label="Cerca nelle riunioni">
       ${isAdmin() ? `<button type="button" class="btn" id="rn-pdf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3"/></svg>Importa convocazione (PDF)</button>` : ""}</div>
     <div class="card"><h2>In programma</h2>${next.map(card).join("") || `<p class="hint" style="margin:0">Nessuna riunione in programma${q ? " con questa ricerca" : ""}.</p>`}</div>
-    <div class="card" style="margin-top:16px"><h2>Archivio</h2>${past.map(card).join("") || `<p class="hint" style="margin:0">Ancora nessuna riunione passata${q ? " con questa ricerca" : ""}.</p>`}</div>`;
+    <div class="arch-h"><h2>Archivio</h2>${vistaSeg("rn-vista", S.rnTl)}</div>
+    ${S.rnTl ? timelineHtml(past.map(a => { const o = parseOdg(a.odg), st = rnStato(a), dec = o.punti.filter(p => p.d).length;
+        return { data: a.giorno, titolo: a.titolo, tipo: st === "annullata" ? "ann" : "riu", open: `data-open="${a.id}"`,
+          sotto: `${rtag(a.stanza_id)}${st === "annullata" ? `<span class="badge muted">Annullata</span>` : dec ? `<span>${dec} ${dec === 1 ? "decisione" : "decisioni"}</span>` : hasVerbale(a) || o.pdf ? `<span class="badge ok">Verbale</span>` : `<span class="badge wait">Verbale da scrivere</span>`}` }; }),
+        `Ancora nessuna riunione passata${q ? " con questa ricerca" : ""}.`)
+      : `<div class="card">${past.map(card).join("") || `<p class="hint" style="margin:0">Ancora nessuna riunione passata${q ? " con questa ricerca" : ""}.</p>`}</div>`}`;
+  $$("#rn-vista [data-v]").forEach(b => b.onclick = () => { S.rnTl = b.dataset.v === "1"; viewRiunioni(); });
   $$("[data-open]").forEach(el => el.onclick = () => { const a = S.data.activities.find(x => x.id === el.dataset.open); if (a) openActivity(a); });
   if ($("#rn-pdf")) $("#rn-pdf").onclick = importConvocazione;
   const inp = $("#rn-q"); inp.oninput = () => { S.rq = inp.value; const pos = inp.selectionStart; viewRiunioni(); const n = $("#rn-q"); n.focus(); n.setSelectionRange(pos, pos); };
@@ -1077,6 +1321,7 @@ async function openActivity(a) {
    Riepilogo
    ========================================================================== */
 function viewRiepilogo() {
+  setTimeout(() => { const b = $("#anno-btn"); if (b) b.onclick = () => openAnno(); }, 0);
   const t = today(), acts = roomActs().filter(a => a.tipo !== "riunione"), r = roomById(S.room);
   const done = acts.filter(a => a.stato === "fatto"), prog = acts.filter(a => a.stato === "in_corso"), todo = acts.filter(a => a.stato === "da_fare"), late = acts.filter(isLate);
   const ids = new Set(roomActs().map(a => a.id));
@@ -1091,6 +1336,8 @@ function viewRiepilogo() {
   const recent = done.filter(a => a.completata_il).sort((a, b) => b.completata_il.localeCompare(a.completata_il)).slice(0, 6);
   $("#view").innerHTML = `
     ${r ? `<p class="muted" style="margin:-6px 0 14px">${esc(r.nome)}${r.descrizione ? " · " + esc(r.descrizione) : ""} · ${r.membri.length} ${r.membri.length === 1 ? "membro" : "membri"}</p>` : `<p class="muted" style="margin:-6px 0 14px">Tutte le tue stanze. Scegline una nel menu a destra per vedere solo quella.</p>`}
+    <button type="button" class="anno-btn" id="anno-btn"><span class="anno-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg></span>
+      <span><b>Cosa abbiamo fatto quest’anno</b><small>I momenti salienti da settembre a giugno, da rivedere o stampare</small></span><span class="anno-go" aria-hidden="true">›</span></button>
     <section class="hn-kpis">
       <div class="card hn-saldo"><span class="lbl">Fatte</span><span class="big num">${done.length}</span><span class="note"><span class="chipy">${acts.length ? Math.round(done.length / acts.length * 100) : 0}%</span>di ${acts.length} attività</span></div>
       <div class="card"><span class="lbl">In corso</span><span class="big num">${prog.length}</span><span class="note">qualcuno ci sta lavorando</span></div>
@@ -1168,6 +1415,7 @@ function openRoom(r) {
    Impostazioni (come Finanze: profilo, aspetto, sincronizzazione, programma con aggiornamento)
    ========================================================================== */
 function viewImpostazioni() {
+  setTimeout(() => { const b = $("#bk-go"); if (b) b.onclick = () => faiBackup(b); }, 0);
   const st = S.status;
   $("#view").innerHTML = `<div class="settings">
     <div class="card"><h2>Il tuo profilo</h2>
@@ -1178,6 +1426,10 @@ function viewImpostazioni() {
       <div class="row2"><label class="f"><span>Nuova password (almeno 10 caratteri)</span><input type="password" id="p-pw1" autocomplete="new-password"></label>
         <label class="f"><span>Ripeti la nuova password</span><input type="password" id="p-pw2" autocomplete="new-password"></label></div>
       <button class="btn" id="p-pw-save">Cambia password</button><p class="err" id="p-err"></p></div>
+
+    ${isAdmin() ? `<div class="card"><h2>Copia di sicurezza</h2>
+      <p class="hint">Scarica un file zip con tutto: riunioni, verbali, attività, commenti, documenti e i loro PDF, varie ed eventuali e guida ai plessi. Le password non ci sono. Conservalo in un posto sicuro (per esempio una chiavetta o il tuo cloud personale).</p>
+      <button type="button" class="btn" id="bk-go">Scarica la copia di sicurezza</button></div>` : ""}
 
     <div class="card devcard"><h2>Usa l'app anche su tablet o PC</h2>
       <div class="dev-in"><img src="qr-app.png" alt="Codice QR del link dell'app" class="qr" id="dv-qr" hidden>
@@ -1266,11 +1518,17 @@ async function bioCard() {
 /* ==========================================================================
    Benvenuto: mini guida al primo accesso, novità dopo un aggiornamento, Face ID
    ========================================================================== */
+// guida al primo accesso: parla del menu che la persona ha davvero davanti (telefono o Mac)
+const TEL = !!window.WEBAPI;
 const GUIDE = [
-  { t: "Benvenuto!", d: "Questa è l'app del nostro gruppo del Consiglio d'Istituto. In 4 passi ti mostriamo come funziona: ci vuole un minuto.", i: "logo" },
-  { t: "Le stanze", d: "Ogni argomento ha la sua stanza. «Generale» è di tutti; le altre sono solo per chi ci lavora. Scegli in alto (o nel menu) quale stanza guardare.", i: "stanze" },
-  { t: "Attività e calendario", d: "Con il pulsante + crei un'attività, le dai una data e la assegni a qualcuno. La trovi nel calendario; quando l'hai fatta, spunta il quadratino.", i: "calendario" },
-  { t: "Commenti e follow-up", d: "Apri un'attività per commentarla o aggiungere un follow-up. Quello che è assegnato a te lo trovi sempre in «Le mie attività».", i: "home" },
+  { t: "Benvenuto!", d: "Questa è l’app del gruppo di lavoro del Consiglio d’Istituto. In 6 passi ti mostriamo come funziona: ci vuole un minuto.", i: "logo" },
+  { t: "Il menu", d: TEL ? "In basso trovi tutto: «Mie» (quello che è assegnato a te), Calendario, Documenti, Lavori e «Altro» per profilo e impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Agenda · Riunioni."
+      : "Il menu è a destra: Le mie attività, Calendario, Attività, Riepilogo, Stanze e Impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Agenda · Riunioni.", i: "home" },
+  { t: "Le stanze", d: TEL ? "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Con il pulsante giallo in alto scegli quale stanza guardare."
+      : "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Scegli nel menu a destra quale stanza guardare.", i: "stanze" },
+  { t: "Riunioni", d: "In Calendario › Riunioni trovi le prossime riunioni con l’ordine del giorno e l’archivio di quelle passate, con decisioni e verbale. Puoi vederle anche come linea del tempo.", i: "calendario" },
+  { t: "Attività e follow-up", d: "Con «+ Nuova attività» crei un compito, gli dai una data e lo assegni a qualcuno. Aprilo per commentare o aggiungere i follow-up, i piccoli passi. Quello che tocca a te lo trovi sempre in «" + (TEL ? "Mie" : "Le mie attività") + "».", i: "attivita" },
+  { t: "Documenti e Varie", d: "In Documenti c’è l’archivio dei PDF, ordinato per mese: chiunque può caricarne. In Calendario › Varie proponi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
 ];
 async function welcome() {
   const u = S.status.utente || "";

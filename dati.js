@@ -703,7 +703,7 @@
     async docs(q) {
       if (!DB.session) return { error: "Non sei collegato" };
       const params = { select: "id,stanza_id,titolo,tipo,data_doc,prot,tags,path,nome_file,kb,caricato_da,creato_il", deleted_at: "is.null", order: "data_doc.desc,creato_il.desc", limit: "1000" };
-      q = String(q || "").replace(/[,()*%\\]/g, " ").trim().slice(0, 80);
+      q = String(q || "").replace(/[,()*%\\"]/g, " ").trim().slice(0, 80);
       if (q) params.or = `(titolo.ilike.*${q}*,testo.ilike.*${q}*,tags.ilike.*${q}*,prot.ilike.*${q}*)`;
       try { return { docs: await select("documenti", params, await token()) }; } catch (e) { return net(e) || upd4(e); }
     },
@@ -755,8 +755,135 @@
         return { url: CONFIG.supabaseUrl + "/storage/v1" + (s.signedURL || s.signedUrl) };
       } catch (e) { return net(e) || { error: e.message }; }
     },
+    /* ---------- Varie ed eventuali: chiunque propone, l'amministratore sceglie cosa portare in consiglio ---------- */
+    async varie() {
+      if (!DB.session) return { error: "Non sei collegato" };
+      try { return { varie: await select("varie", { select: "id,titolo,testo,proposto_da,stato,ordine,seduta,creato_il", deleted_at: "is.null", order: "ordine.asc,creato_il.asc", limit: "1000" }, await token()) }; }
+      catch (e) { return net(e) || upd4(e); }
+    },
+    async varie_save(id, v) {
+      if (!me()) return { error: "Non sei collegato" };
+      v = v || {}; const titolo = clean(v.titolo, 200), testo = String(v.testo || "").trim().slice(0, 4000) || null;
+      if (!titolo) return { error: "Scrivi l'argomento" };
+      try {
+        if (id) await update("varie", { id: "eq." + id }, { titolo, testo }, await token());
+        else await req("POST", "/rest/v1/varie", { body: [{ id: uuid(), titolo, testo, proposto_da: me(), stato: "proposta", ordine: 0 }], token: await token(), prefer: "return=minimal" });
+      } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async varie_delete(id) {
+      try { await update("varie", { id: "eq." + id }, { deleted_at: nowIso() }, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async varie_admin(id, ch) {   // stato / ordine / seduta: solo l'amministratore (lo impone anche il database)
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      const o = {}; ch = ch || {};
+      if (["proposta", "scelta", "presentata", "scartata"].includes(ch.stato)) o.stato = ch.stato;
+      if (Number.isInteger(ch.ordine)) o.ordine = Math.max(0, Math.min(10000, ch.ordine));
+      if ("seduta" in ch) o.seduta = /^\d{4}-\d{2}-\d{2}$/.test(ch.seduta || "") ? ch.seduta : null;
+      try { await update("varie", { id: "eq." + id }, o, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    /* ---------- Guida ai plessi: responsabili per anno scolastico ---------- */
+    async plessi() {
+      if (!DB.session) return { error: "Non sei collegato" };
+      try { return { plessi: await select("plessi", { select: "id,anno,nome,ordine,responsabili,note,aggiornato_il", deleted_at: "is.null", order: "anno.desc,ordine.asc,nome.asc", limit: "500" }, await token()) }; }
+      catch (e) { return net(e) || upd4(e); }
+    },
+    async plesso_save(id, p) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      p = p || {}; const anno = String(p.anno || ""), nome = clean(p.nome, 120);
+      if (!/^\d{4}\/\d{2}$/.test(anno)) return { error: "Anno scolastico non valido" };
+      if (!nome) return { error: "Scrivi il nome del plesso" };
+      const resp = (Array.isArray(p.responsabili) ? p.responsabili : []).map(r => ({ ruolo: clean(r.ruolo, 80), nome: clean(r.nome, 120), note: clean(r.note, 160) }))
+        .filter(r => r.ruolo || r.nome).slice(0, 40);
+      const row = { anno, nome, ordine: Math.max(0, Math.min(1000, parseInt(p.ordine) || 0)), responsabili: JSON.stringify(resp), note: String(p.note || "").trim().slice(0, 2000) || null };
+      try {
+        if (id) await update("plessi", { id: "eq." + id }, row, await token());
+        else await req("POST", "/rest/v1/plessi", { body: [{ id: uuid(), ...row }], token: await token(), prefer: "return=minimal" });
+      } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async plesso_delete(id) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      try { await update("plessi", { id: "eq." + id }, { deleted_at: nowIso() }, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async plessi_copia(da, a) {   // nuovo anno scolastico partendo dal precedente
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      if (!/^\d{4}\/\d{2}$/.test(da || "") || !/^\d{4}\/\d{2}$/.test(a || "")) return { error: "Anno scolastico non valido" };
+      try {
+        const src = await select("plessi", { select: "nome,ordine,responsabili,note", anno: "eq." + da, deleted_at: "is.null" }, await token());
+        const gia = await select("plessi", { select: "id", anno: "eq." + a, deleted_at: "is.null" }, await token());
+        if (gia.length) return { error: `L'anno ${a} c'è già` };
+        if (src.length) await req("POST", "/rest/v1/plessi", { body: src.map(r => ({ nome: r.nome, ordine: r.ordine, responsabili: r.responsabili, note: r.note, id: uuid(), anno: a })), token: await token(), prefer: "return=minimal" });
+        return { ok: true, n: src.length };
+      } catch (e) { return net(e) || upd4(e); }
+    },
+    /* ---------- stampa / PDF: apre una pagina pronta da stampare o salvare in PDF ---------- */
+    print_html(html, titolo) {
+      const w = window.open("", "_blank");
+      if (!w) return { error: "Il browser ha bloccato la finestra: consenti i pop-up per questa app" };
+      w.document.open(); w.document.write(html); w.document.close(); w.document.title = titolo || "Stampa";
+      setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 400);
+      return { ok: true };
+    },
+    /* ---------- copia di sicurezza (solo amministratore): un file zip con tutti i dati e i PDF ---------- */
+    async backup(onStep) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      const step = t => { try { onStep && onStep(t); } catch (e) { } };
+      const TAB = ["membri", "stanze", "stanza_membri", "attivita", "followup", "commenti", "documenti", "varie", "plessi", "novita", "idee"];
+      const files = [], dati = {}, enc = new TextEncoder();
+      try {
+        for (const t of TAB) {
+          step("Leggo " + t + "…"); dati[t] = [];
+          for (let off = 0; ; off += 1000) {
+            let r; try { r = await select(t, { select: "*", limit: "1000", offset: String(off) }, await token()); } catch (e) { if (e.status === 404) break; throw e; }
+            dati[t].push(...r); if (r.length < 1000) break;
+          }
+          files.push([`dati/${t}.json`, enc.encode(JSON.stringify(dati[t], null, 1))]);
+        }
+        const pdf = [];
+        for (const d of dati.documenti || []) if (!d.deleted_at && d.path) pdf.push(["documenti", d.path, `documenti/${(d.data_doc || "")}_${safeName(d.titolo)}_${d.id.slice(0, 8)}.pdf`]);
+        for (const a of dati.attivita || []) { let o = {}; try { o = JSON.parse(a.odg || "{}"); } catch (e) { } if (!a.deleted_at && o && o.pdf && o.pdf.path) pdf.push(["verbali", o.pdf.path, `verbali/${a.giorno || ""}_${safeName(a.titolo)}_${a.id.slice(0, 8)}.pdf`]); }
+        let i = 0;
+        for (const [bucket, path, name] of pdf) {
+          step(`Scarico i PDF (${++i} di ${pdf.length})…`);
+          const r = await fetch(`${CONFIG.supabaseUrl}/storage/v1/object/${bucket}/${path}`, { headers: { apikey: CONFIG.supabaseKey, Authorization: "Bearer " + await token() } });
+          if (r.ok) files.push([name, new Uint8Array(await r.arrayBuffer())]);
+        }
+        const oggi = today();
+        files.unshift(["LEGGIMI.txt", enc.encode(`Copia di sicurezza dell'app Consiglio d'Istituto del ${oggi}.\nCartella dati: una tabella per file (JSON). Cartelle documenti e verbali: i PDF.\nLe password non ci sono: nessuno le può vedere, nemmeno l'amministratore.\n`)]);
+        step("Preparo il file…");
+        const blob = zipStore(files), url = URL.createObjectURL(blob), aEl = document.createElement("a");
+        aEl.href = url; aEl.download = `backup-consiglio-istituto-${oggi}.zip`; document.body.append(aEl); aEl.click(); aEl.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        return { ok: true, n: files.length, kb: Math.round(blob.size / 1024) };
+      } catch (e) { return net(e) || { error: e.message }; }
+    },
     async update_info() { return { version: CONFIG.version, web: true }; },
   };
+  const safeName = s => String(s || "file").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "file";
+  // zip senza compressione (i PDF sono già compressi): intestazioni locali, directory centrale, CRC32
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zipStore(files) {
+    const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+    const now = new Date(), dt = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)), dd = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate());
+    for (const [name, data] of files) {
+      const n = enc.encode(name), c = crc32(data), h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+      h.setUint32(14, c, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, n.length, true); h.setUint16(28, 0, true);
+      parts.push(h, n, data);
+      const ce = new DataView(new ArrayBuffer(46));
+      ce.setUint32(0, 0x02014b50, true); ce.setUint16(4, 20, true); ce.setUint16(6, 20, true); ce.setUint16(8, 0x0800, true); ce.setUint16(10, 0, true); ce.setUint16(12, dt, true); ce.setUint16(14, dd, true);
+      ce.setUint32(16, c, true); ce.setUint32(20, data.length, true); ce.setUint32(24, data.length, true); ce.setUint16(28, n.length, true); ce.setUint32(42, off, true);
+      central.push(ce, n); off += 30 + n.length + data.length;
+    }
+    const csize = central.reduce((s, x) => s + x.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, csize, true); end.setUint32(16, off, true);
+    return new Blob([...parts, ...central, end], { type: "application/zip" });
+  }
   function setPdf(id, pdf) {
     const a = DB.t.attivita[id]; let o = {}; try { o = JSON.parse(a.odg || "{}"); } catch (e) { }
     if (Array.isArray(o)) o = { punti: o };
