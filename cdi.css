@@ -479,3 +479,10 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 .lk-tip{margin:16px 0 0;font-size:15px;opacity:.9}.lk-err{min-height:1.4em;margin:8px 0 0;color:#FFD6C9;font-size:14px;max-width:300px}
 .lk-pw{position:absolute;bottom:calc(28px + env(safe-area-inset-bottom));border:0;background:none;color:#fff;opacity:.85;font:inherit;font-weight:700;font-size:15px;cursor:pointer;padding:10px 16px}
 @media (max-width:820px){ html,body{background:var(--bg)!important} .shell.scuola{background:var(--bg)} }
+@media (max-width:820px){
+  /* barra a pillola più in basso: dentro metà della zona della «linguetta» di iPhone */
+  .rside{bottom:calc(4px + env(safe-area-inset-bottom) * .5)!important}
+  .fab{bottom:calc(84px + env(safe-area-inset-bottom) * .5)!important}
+  #toast{bottom:calc(90px + env(safe-area-inset-bottom) * .5)!important}
+  .scuola .content{padding-bottom:calc(100px + env(safe-area-inset-bottom) * .5)!important}
+}
