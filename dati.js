@@ -758,7 +758,7 @@
     /* ---------- Varie ed eventuali: chiunque propone, l'amministratore sceglie cosa portare in consiglio ---------- */
     async varie() {
       if (!DB.session) return { error: "Non sei collegato" };
-      try { return { varie: await select("varie", { select: "id,titolo,testo,proposto_da,stato,ordine,seduta,creato_il", deleted_at: "is.null", order: "ordine.asc,creato_il.asc", limit: "1000" }, await token()) }; }
+      try { return { varie: await select("varie", { select: "id,titolo,testo,proposto_da,stato,ordine,seduta,riunione_id,creato_il", deleted_at: "is.null", order: "ordine.asc,creato_il.asc", limit: "1000" }, await token()) }; }
       catch (e) { return net(e) || upd4(e); }
     },
     async varie_save(id, v) {
@@ -767,12 +767,24 @@
       if (!titolo) return { error: "Scrivi l'argomento" };
       try {
         if (id) await update("varie", { id: "eq." + id }, { titolo, testo }, await token());
-        else await req("POST", "/rest/v1/varie", { body: [{ id: uuid(), titolo, testo, proposto_da: me(), stato: "proposta", ordine: 0 }], token: await token(), prefer: "return=minimal" });
+        else await req("POST", "/rest/v1/varie", { body: [{ id: uuid(), titolo, testo, proposto_da: me(), stato: "proposta", ordine: Number.isInteger(v.ordine) ? v.ordine : 0,
+          seduta: /^\d{4}-\d{2}-\d{2}$/.test(v.seduta || "") ? v.seduta : null, riunione_id: /^[0-9a-fA-F-]{36}$/.test(v.riunione_id || "") ? v.riunione_id : null }], token: await token(), prefer: "return=minimal" });
       } catch (e) { return net(e) || upd4(e); }
       return { ok: true };
     },
     async varie_delete(id) {
       try { await update("varie", { id: "eq." + id }, { deleted_at: nowIso() }, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async varie_ordine(id, ordine) {   // chiunque può riordinare il blocco appunti
+      if (!me()) return { error: "Non sei collegato" };
+      try { await update("varie", { id: "eq." + id }, { ordine: Math.max(0, Math.min(10000, parseInt(ordine) || 0)) }, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    async varie_collega(rid, giorno) {   // alla convocazione: gli appunti ancora liberi vanno a quella riunione
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      if (!/^[0-9a-fA-F-]{36}$/.test(rid || "") || !/^\d{4}-\d{2}-\d{2}$/.test(giorno || "")) return { error: "Riunione non valida" };
+      try { await update("varie", { seduta: "is.null", deleted_at: "is.null" }, { seduta: giorno, riunione_id: rid }, await token()); } catch (e) { return net(e) || upd4(e); }
       return { ok: true };
     },
     async varie_admin(id, ch) {   // stato / ordine / seduta: solo l'amministratore (lo impone anche il database)

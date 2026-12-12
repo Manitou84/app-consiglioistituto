@@ -328,3 +328,8 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 @media (max-width:820px){.scuola .top .subtabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch;max-width:100%}
   .scuola .top .subtabs::-webkit-scrollbar{display:none}.scuola .top .subtabs button{white-space:nowrap;flex:none}}
 .g-art.g3{background:#2F6F8F}.g-art.g4{background:#2E8B57}.g-art.g5{background:#F2A922}.g-art.g5 svg{stroke:#2A1E05}
+.vr-add{display:flex;gap:8px;margin-bottom:16px;padding:12px}.vr-add input{flex:1;min-width:0}
+.vr-n{background:var(--yellow,#F2A922)!important;color:#2A1E05!important}
+.vr-a{flex:none;display:flex;gap:2px;align-items:center}.vr-a .btn.link:disabled{opacity:.25}
+.vr-sed-h{display:flex;align-items:center;justify-content:space-between;gap:8px}.vb-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+@media (max-width:820px){.vr{flex-wrap:wrap}.vr-a{width:100%;justify-content:flex-end;margin-top:-4px}}

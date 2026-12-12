@@ -340,10 +340,10 @@ const HELP = {
       <li>Cerca una parola (anche dentro il testo dei PDF) o tocca un tag per filtrare.</li>
       <li>Tocca un documento per aprirlo. I tuoi documenti li puoi modificare o eliminare; l’amministratore può farlo su tutti.</li></ol>` },
   varie: { t: "Varie ed eventuali", h: `<p>Il canovaccio degli argomenti da portare al prossimo Consiglio d’Istituto.</p>
-    <ol><li><b>+ Proponi un argomento</b>: chiunque può aggiungere una proposta, con una breve spiegazione. Le tue le puoi modificare o ritirare.</li>
-      <li>L’amministratore sceglie quali portare («Da portare») e in che ordine.</li>
+    <ol><li>È un blocco appunti comune: tutti possono aggiungere un argomento, correggerlo, riordinarlo o toglierlo.</li>
+      <li>Quando l’amministratore carica la convocazione, l’elenco si collega da solo a quella seduta (lo vedi anche dentro la riunione).</li>
       <li><b>Esporta PDF</b>: un foglio da stampare con gli argomenti e lo spazio per gli appunti della seduta.</li>
-      <li>Dopo il consiglio, gli argomenti presentati finiscono nell’archivio sotto la data della seduta.</li></ol>` },
+      <li>Dopo il consiglio gli argomenti finiscono nell’archivio sotto la data della seduta, e l’elenco riparte vuoto per il consiglio successivo.</li></ol>` },
   plessi: { t: "Guida ai plessi", h: `<p>Chi è il riferimento di cosa in ogni plesso: referente, sicurezza, mensa e così via.</p>
     <ol><li>Scegli l’anno scolastico in alto: ogni anno ha la sua guida.</li>
       <li>L’amministratore aggiunge e corregge i plessi; a settembre «Prepara…» copia l’anno prima, così si cambia solo quello che è cambiato.</li>
@@ -811,13 +811,21 @@ function previewConvocazione(c) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const todo = $$(".cv-s").filter(el => $(".cv-ok", el).checked);
     if (!todo.length) return $("#cv-err").textContent = "Seleziona almeno una riunione";
+    const fatte = [];
     for (const el of todo) {
       const punti = $(".cv-p", el).value.split("\n").map(t => t.trim()).filter(Boolean).slice(0, 30).map(t => ({ t: t.slice(0, 200), chi: null, min: 0 }));
+      const giorno = $(".cv-g", el).value;
       const r = await api.save_activity({ tipo: "riunione", stato: "da_fare", titolo: $(".cv-t", el).value, stanza_id: $(".cv-r", el).value,
-        giorno: $(".cv-g", el).value, ora: $(".cv-o", el).value, descrizione: $(".cv-d", el).value, assegnata_a: null, odg: { punti, presenti: [] } });
+        giorno, ora: $(".cv-o", el).value, descrizione: $(".cv-d", el).value, assegnata_a: null, odg: { punti, presenti: [] } });
       if (r.error) return $("#cv-err").textContent = r.error;
+      fatte.push({ id: r.id, giorno, varie: punti.some(p => /varie/i.test(p.t)) });
     }
-    closeModal(); toast(todo.length > 1 ? `${todo.length} riunioni create` : "Riunione creata"); await refresh(); if (S.view === "riunioni") viewRiunioni();
+    // il blocco appunti «Varie ed eventuali» si aggancia alla seduta che le prevede (o all'ultima creata)
+    const dest = fatte.filter(f => f.varie).pop() || fatte[fatte.length - 1];
+    let agganciate = false;
+    if (dest && dest.id) { const rv = await api.varie_collega(dest.id, dest.giorno); agganciate = !rv.error; }
+    closeModal(); toast((todo.length > 1 ? `${todo.length} riunioni create` : "Riunione creata") + (agganciate ? " · Varie ed eventuali collegate" : "")); VARIE = null;
+    await refresh(); if (S.view === "riunioni") viewRiunioni();
   };
 }
 
@@ -1039,8 +1047,22 @@ const vistaSeg = (id, tl) => `<div class="seg vista" id="${id}" role="group" ari
 /* ==========================================================================
    Varie ed eventuali: il canovaccio per il prossimo Consiglio d'Istituto
    ========================================================================== */
-const VARIE_STATI = { proposta: "Proposta", scelta: "Da portare", scartata: "Messa da parte" };
 let VARIE = null;
+// il blocco appunti: le voci libere e quelle agganciate a un consiglio non ancora svolto; le altre sono archivio
+function varieStato(lista) {
+  const t = today(), aperte = lista.filter(v => !v.seduta || v.seduta >= t);
+  const prossima = aperte.filter(v => v.seduta).map(v => v.seduta).sort()[0] || null;
+  const rid = prossima ? (aperte.find(v => v.seduta === prossima && v.riunione_id) || {}).riunione_id : null;
+  const riu = rid ? S.data.activities.find(a => a.id === rid) : null;
+  return { aperte: aperte.sort((a, b) => a.ordine - b.ordine || (a.creato_il || "").localeCompare(b.creato_il || "")), prossima, rid, riu,
+    archivio: lista.filter(v => v.seduta && v.seduta < t) };
+}
+function varieStampa(lista, quando) {
+  if (!lista.length) return toast("Non c’è ancora niente da stampare");
+  printDoc("Varie ed eventuali", quando ? `Consiglio d’Istituto · ${quando}` : "Argomenti per il prossimo Consiglio d’Istituto",
+    `<ol>${lista.map(v => `<li class="box" style="list-style-position:inside"><b>${esc(v.titolo)}</b>${v.testo ? `<div style="white-space:pre-line;margin-top:3px">${esc(v.testo)}</div>` : ""}<div class="m">Proposta da ${esc(memberName(v.proposto_da))}</div>
+      <div class="m" style="margin-top:6px">Note dalla seduta:</div><div class="riga"></div><div class="riga"></div></li>`).join("")}</ol>`);
+}
 async function viewVarie(reload = true) {
   if (reload || !VARIE) {
     if (!VARIE) $("#view").innerHTML = `<div class="card"><p class="muted">Carico…</p></div>`;
@@ -1048,65 +1070,46 @@ async function viewVarie(reload = true) {
     if (r.error) { $("#view").innerHTML = `<div class="card"><p class="err">${esc(r.error)}</p></div>`; return; }
     VARIE = r.varie || [];
   }
-  const aperte = VARIE.filter(v => v.stato === "proposta" || v.stato === "scelta").sort((a, b) => (a.stato === b.stato ? a.ordine - b.ordine || (a.creato_il || "").localeCompare(b.creato_il || "") : a.stato === "scelta" ? -1 : 1));
-  const scartate = VARIE.filter(v => v.stato === "scartata"), fatte = VARIE.filter(v => v.stato === "presentata");
-  const sedute = {}; for (const v of fatte) (sedute[v.seduta || ""] = sedute[v.seduta || ""] || []).push(v);
-  const nScelte = aperte.filter(v => v.stato === "scelta").length;
-  const riga = (v, i) => { const mio = v.proposto_da === me();
-    return `<div class="vr${v.stato === "scelta" ? " on" : ""}"><div class="vr-n">${v.stato === "scelta" ? i + 1 : "•"}</div>
-      <div class="vr-b"><b>${esc(v.titolo)}</b>${v.testo ? `<p>${esc(v.testo)}</p>` : ""}<span class="vr-m">proposta da ${esc(memberName(v.proposto_da))} · ${relDay((v.creato_il || today()).slice(0, 10))}${v.stato === "scelta" ? ` · <span class="badge ok">Da portare</span>` : ""}</span>
-        ${isAdmin() ? `<div class="vr-a"><div class="seg sm">${Object.entries(VARIE_STATI).map(([k, l]) => `<button type="button" data-vs="${v.id}" data-k="${k}" class="${v.stato === k ? "on" : ""}">${l}</button>`).join("")}</div>
-          ${v.stato === "scelta" ? `<button type="button" class="btn link" data-vu="${v.id}" aria-label="Sposta su">↑</button><button type="button" class="btn link" data-vd="${v.id}" aria-label="Sposta giù">↓</button>` : ""}</div>` : ""}</div>
-      ${mio || isAdmin() ? `<button type="button" class="btn link" data-ve="${v.id}">Modifica</button>` : ""}</div>`; };
+  const st = varieStato(VARIE), quando = st.prossima ? `${longDate(st.prossima)} ${st.prossima.slice(0, 4)}${st.riu && st.riu.ora ? " alle " + st.riu.ora : ""}` : "";
+  const sedute = {}; for (const v of st.archivio) (sedute[v.seduta] = sedute[v.seduta] || []).push(v);
   $("#view").innerHTML = `
-    <div class="card vr-intro"><div><h2 style="margin:0 0 4px">Per il prossimo Consiglio d’Istituto</h2>
-      <p class="hint" style="margin:0">Il canovaccio delle «Varie ed eventuali»: chiunque può proporre un argomento.${isAdmin() ? " Tu scegli quali portare e in che ordine, poi stampi il PDF." : " L’amministratore sceglie quali portare in consiglio."}</p></div>
-      <div class="vr-btns"><button type="button" class="btn primary" id="vr-new">+ Proponi un argomento</button>
-      <button type="button" class="btn" id="vr-pdf">Esporta PDF</button>${isAdmin() && nScelte ? `<button type="button" class="btn" id="vr-done">Segna come presentate…</button>` : ""}</div></div>
-    <div class="card">${aperte.map((v, i) => riga(v, i)).join("") || `<p class="hint" style="margin:0">Ancora nessuna proposta: aggiungi la prima con «Proponi un argomento».</p>`}</div>
-    ${scartate.length && isAdmin() ? `<details class="card vr-old"><summary>Messe da parte (${scartate.length})</summary>${scartate.map(riga).join("")}</details>` : ""}
-    ${fatte.length ? `<div class="card" style="margin-top:16px"><h2>Già presentate in consiglio</h2>${Object.keys(sedute).sort().reverse().map(s => `<h3 class="vr-sed">${s ? "Seduta del " + esc(longDate(s)) + " " + s.slice(0, 4) : "Seduta senza data"}</h3>
-      <ol class="vr-list">${sedute[s].sort((a, b) => a.ordine - b.ordine).map(v => `<li><b>${esc(v.titolo)}</b> <span class="muted">· ${esc(memberName(v.proposto_da))}</span></li>`).join("")}</ol>`).join("")}</div>` : ""}`;
-  $("#vr-new").onclick = () => schedaVarie(null);
-  $("#vr-pdf").onclick = () => {
-    const lista = nScelte ? aperte.filter(v => v.stato === "scelta") : aperte;
-    if (!lista.length) return toast("Non c’è ancora niente da stampare");
-    printDoc("Varie ed eventuali", nScelte ? "Argomenti da portare al prossimo Consiglio d’Istituto" : "Proposte raccolte per il prossimo Consiglio d’Istituto (ancora da scegliere)",
-      `<ol>${lista.map(v => `<li class="box" style="list-style-position:inside"><b>${esc(v.titolo)}</b>${v.testo ? `<div style="white-space:pre-line;margin-top:3px">${esc(v.testo)}</div>` : ""}<div class="m">Proposta da ${esc(memberName(v.proposto_da))}</div>
-        <div class="m" style="margin-top:6px">Note dalla seduta:</div><div class="riga"></div><div class="riga"></div></li>`).join("")}</ol>`);
-  };
-  if ($("#vr-done")) $("#vr-done").onclick = () => {
-    const pros = S.data.activities.filter(a => a.tipo === "riunione" && a.giorno && rnStato(a) !== "annullata").map(a => a.giorno).sort();
-    const sugg = pros.filter(g => g <= today()).pop() || today();
-    modal(`<h2>Segna come presentate</h2><p class="hint">I ${nScelte} argomenti «da portare» passano nell’archivio, sotto la seduta che indichi.</p>
-      <label class="f"><span>Data della seduta del consiglio</span><input type="date" id="vr-sd" value="${sugg}"></label>
-      <p class="err" id="vr-err"></p><div class="actions"><div class="grow"></div><button type="button" class="btn" id="vr-no">Annulla</button><button class="btn primary">Conferma</button></div>`);
-    $("#vr-no").onclick = closeModal;
-    $("#mform").onsubmit = async e => { e.preventDefault(); const sd = $("#vr-sd").value; if (!sd) return $("#vr-err").textContent = "Indica la data";
-      for (const v of aperte.filter(x => x.stato === "scelta")) { const r = await api.varie_admin(v.id, { stato: "presentata", seduta: sd }); if (r.error) return $("#vr-err").textContent = r.error; }
-      closeModal(); toast("Argomenti archiviati sotto la seduta"); viewVarie(true); };
-  };
+    <div class="card vr-intro"><div><h2 style="margin:0 0 4px">${st.prossima ? `Per il Consiglio di ${esc(quando)}` : "Per il prossimo Consiglio d’Istituto"}</h2>
+      <p class="hint" style="margin:0">${st.prossima ? "L’elenco è collegato a questa seduta dalla convocazione. Quello che aggiungi da qui in avanti va nella stessa seduta." : "Un blocco appunti comune: tutti possono aggiungere, correggere e riordinare. Quando arriva la convocazione l’elenco si collega da solo al consiglio."}</p></div>
+      <div class="vr-btns">${st.riu ? `<button type="button" class="btn" id="vr-riu">Apri la riunione</button>` : ""}<button type="button" class="btn" id="vr-pdf">Esporta PDF</button></div></div>
+    <form class="card vr-add" id="vr-add" autocomplete="off"><input type="text" id="vr-q" maxlength="200" placeholder="Scrivi un argomento e premi Invio" aria-label="Nuovo argomento">
+      <button class="btn primary">Aggiungi</button></form>
+    <div class="card">${st.aperte.map((v, i) => `<div class="vr"><div class="vr-n">${i + 1}</div>
+      <div class="vr-b"><b>${esc(v.titolo)}</b>${v.testo ? `<p>${esc(v.testo)}</p>` : ""}<span class="vr-m">aggiunto da ${esc(memberName(v.proposto_da))} · ${relDay((v.creato_il || today()).slice(0, 10))}</span></div>
+      <div class="vr-a"><button type="button" class="btn link" data-vu="${v.id}" aria-label="Sposta su"${i ? "" : " disabled"}>↑</button><button type="button" class="btn link" data-vd="${v.id}" aria-label="Sposta giù"${i < st.aperte.length - 1 ? "" : " disabled"}>↓</button>
+        <button type="button" class="btn link" data-ve="${v.id}">Modifica</button></div></div>`).join("")
+      || `<p class="hint" style="margin:0">L’elenco è vuoto: scrivi qui sopra il primo argomento da portare in consiglio.</p>`}</div>
+    ${st.archivio.length ? `<div class="card" style="margin-top:16px"><h2>Già portate in consiglio</h2>${Object.keys(sedute).sort().reverse().map(sd => `<div class="vr-sed-h"><h3 class="vr-sed">Seduta del ${esc(longDate(sd))} ${sd.slice(0, 4)}</h3>
+      <button type="button" class="btn link" data-vp="${sd}">PDF</button></div>
+      <ol class="vr-list">${sedute[sd].sort((a, b) => a.ordine - b.ordine).map(v => `<li><b>${esc(v.titolo)}</b> <span class="muted">· ${esc(memberName(v.proposto_da))}</span></li>`).join("")}</ol>`).join("")}</div>` : ""}`;
+  $("#vr-add").onsubmit = async e => { e.preventDefault(); const t = $("#vr-q").value.trim(); if (!t) return;
+    const r = await api.varie_save(null, { titolo: t, ordine: Math.max(0, ...st.aperte.map(v => v.ordine)) + 1, seduta: st.prossima, riunione_id: st.rid });
+    if (r.error) return toast(r.error); await viewVarie(true); const q = $("#vr-q"); if (q) q.focus(); };
+  $("#vr-pdf").onclick = () => varieStampa(st.aperte, quando);
+  if ($("#vr-riu")) $("#vr-riu").onclick = () => openActivity(st.riu);
+  $$("[data-vp]").forEach(b => b.onclick = () => varieStampa(sedute[b.dataset.vp].sort((x, y) => x.ordine - y.ordine), `${longDate(b.dataset.vp)} ${b.dataset.vp.slice(0, 4)}`));
   $$("[data-ve]").forEach(b => b.onclick = () => schedaVarie(VARIE.find(v => v.id === b.dataset.ve)));
-  $$("[data-vs]").forEach(b => b.onclick = async () => { const v = VARIE.find(x => x.id === b.dataset.vs), k = b.dataset.k; if (!v || v.stato === k) return;
-    const ord = k === "scelta" ? Math.max(0, ...VARIE.filter(x => x.stato === "scelta").map(x => x.ordine)) + 1 : v.ordine;
-    const r = await api.varie_admin(v.id, { stato: k, ordine: ord }); if (r.error) return toast(r.error); viewVarie(true); });
-  const sposta = async (id, dir) => { const sc = aperte.filter(v => v.stato === "scelta"), i = sc.findIndex(v => v.id === id), j = i + dir; if (j < 0 || j >= sc.length) return;
-    [sc[i], sc[j]] = [sc[j], sc[i]]; for (let k = 0; k < sc.length; k++) if (sc[k].ordine !== k + 1) { const r = await api.varie_admin(sc[k].id, { ordine: k + 1 }); if (r.error) return toast(r.error); }
+  const sposta = async (id, dir) => { const l = st.aperte.slice(), i = l.findIndex(v => v.id === id), j = i + dir; if (j < 0 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]]; for (let k = 0; k < l.length; k++) if (l[k].ordine !== k + 1) { const r = await api.varie_ordine(l[k].id, k + 1); if (r.error) return toast(r.error); }
     viewVarie(true); };
   $$("[data-vu]").forEach(b => b.onclick = () => sposta(b.dataset.vu, -1));
   $$("[data-vd]").forEach(b => b.onclick = () => sposta(b.dataset.vd, 1));
 }
 function schedaVarie(v) {
-  modal(`<h2>${v ? "Modifica la proposta" : "Proponi un argomento"}</h2>
-    <p class="hint" style="margin-top:-6px">Andrà nelle «Varie ed eventuali» del prossimo Consiglio d’Istituto, se l’amministratore la sceglie.</p>
-    <label class="f"><span>Argomento</span><input type="text" id="vr-t" maxlength="200" value="${esc(v ? v.titolo : "")}" placeholder="Es. Orari di uscita del venerdì"></label>
-    <label class="f"><span>Spiegazione (facoltativa)</span><textarea id="vr-x" rows="5" maxlength="4000" placeholder="Cosa chiediamo, perché, eventuali proposte concrete">${esc(v && v.testo || "")}</textarea></label>
+  modal(`<h2>Modifica argomento</h2>
+    <p class="hint" style="margin-top:-6px">Aggiunto da ${esc(memberName(v.proposto_da))}. Tutti possono correggerlo.</p>
+    <label class="f"><span>Argomento</span><input type="text" id="vr-t" maxlength="200" value="${esc(v.titolo)}"></label>
+    <label class="f"><span>Spiegazione, proposte, appunti (facoltativo)</span><textarea id="vr-x" rows="6" maxlength="4000">${esc(v.testo || "")}</textarea></label>
     <p class="err" id="vr-err"></p>
-    <div class="actions">${v ? `<button type="button" class="btn danger" id="vr-del">Ritira</button>` : ""}<div class="grow"></div><button type="button" class="btn" id="vr-no">Annulla</button><button class="btn primary">${v ? "Salva" : "Proponi"}</button></div>`);
-  $("#vr-no").onclick = closeModal; setTimeout(() => $("#vr-t").focus(), 50);
-  if ($("#vr-del")) $("#vr-del").onclick = async () => { if (!confirm("Ritirare questa proposta?")) return; const r = await api.varie_delete(v.id); if (r.error) return $("#vr-err").textContent = r.error; closeModal(); toast("Proposta ritirata"); viewVarie(true); };
-  $("#mform").onsubmit = async e => { e.preventDefault(); const r = await api.varie_save(v ? v.id : null, { titolo: $("#vr-t").value, testo: $("#vr-x").value });
-    if (r.error) return $("#vr-err").textContent = r.error; closeModal(); toast(v ? "Salvato" : "Proposta aggiunta"); viewVarie(true); };
+    <div class="actions"><button type="button" class="btn danger" id="vr-del">Togli</button><div class="grow"></div><button type="button" class="btn" id="vr-no">Annulla</button><button class="btn primary">Salva</button></div>`);
+  $("#vr-no").onclick = closeModal;
+  $("#vr-del").onclick = async () => { if (!confirm("Togliere questo argomento dall’elenco?")) return; const r = await api.varie_delete(v.id); if (r.error) return $("#vr-err").textContent = r.error; closeModal(); toast("Argomento tolto"); viewVarie(true); };
+  $("#mform").onsubmit = async e => { e.preventDefault(); const r = await api.varie_save(v.id, { titolo: $("#vr-t").value, testo: $("#vr-x").value });
+    if (r.error) return $("#vr-err").textContent = r.error; closeModal(); toast("Salvato"); viewVarie(true); };
 }
 
 /* ==========================================================================
@@ -1178,7 +1181,7 @@ async function openAnno(anno) {
   const y0 = +anno.slice(0, 4), da = `${y0}-09-01`, a = `${y0 + 1}-06-30`, dentro = d => d && d >= da && d <= a;
   modal(`<p class="muted">Raccolgo i momenti dell’anno…</p>`);
   const [rd, rv] = await Promise.all([api.docs(""), api.varie()]);
-  const docs = (rd.docs || []).filter(d => dentro(d.data_doc)), varie = (rv.varie || []).filter(v => v.stato === "presentata" && dentro(v.seduta));
+  const docs = (rd.docs || []).filter(d => dentro(d.data_doc)), varie = (rv.varie || []).filter(v => v.seduta && v.seduta < today() && dentro(v.seduta));
   const acts = S.data.activities.filter(x => !x.deleted_at);
   const riunioni = acts.filter(x => x.tipo === "riunione" && rnStato(x) === "svolta" && dentro(x.giorno)).sort((p, q) => p.giorno.localeCompare(q.giorno));
   const decisioni = riunioni.flatMap(r => parseOdg(r.odg).punti.filter(p => p.d).map(p => ({ r, p })));
@@ -1266,7 +1269,7 @@ async function openActivity(a) {
       <div><span>${a.tipo === "attivita" ? "Entro il" : "Giorno"}</span><b class="${isLate(a) ? "out" : ""}">${a.giorno ? esc(longDate(a.giorno)) : "Senza data"}</b></div>
     </div>
     ${a.descrizione ? `<p style="white-space:pre-line;margin:0 0 6px">${esc(a.descrizione)}</p>` : ""}
-    ${a.tipo === "riunione" ? odgHtml(a) + pdfHtml(a) : ""}
+    ${a.tipo === "riunione" ? odgHtml(a) + pdfHtml(a) + `<div id="ad-varie"></div>` : ""}
     <p class="hint" style="margin:0">Creata da ${esc(memberName(a.creata_da))}${a.completata_il ? ` · fatta ${relDay(a.completata_il)}` : ""}</p>
 
     <div class="ad-sec">Follow-up${f.length ? ` · ${f.filter(z => z.fatto).length} di ${f.length}` : ""}</div>
@@ -1291,6 +1294,12 @@ async function openActivity(a) {
   if ($("#odg-wa")) $("#odg-wa").onclick = () => api.open_whatsapp(odgText(a));
   if ($("#odg-add-btn")) $("#odg-add-btn").onclick = () => openActivityForm(a);
   if ($("#vb-edit")) $("#vb-edit").onclick = () => openVerbale(a);
+  if (a.tipo === "riunione") api.varie().then(rv => { const box = $("#ad-varie"); if (!box || rv.error) return;
+    const l = (rv.varie || []).filter(v => v.riunione_id === a.id).sort((x, y) => x.ordine - y.ordine); if (!l.length) return;
+    box.innerHTML = `<div class="ad-sec">Varie ed eventuali · ${l.length}</div><ol class="vr-list">${l.map(v => `<li><b>${esc(v.titolo)}</b> <span class="muted">· ${esc(memberName(v.proposto_da))}</span></li>`).join("")}</ol>
+      <div class="vb-btns"><button type="button" class="btn" id="ad-vpdf">Esporta PDF</button><button type="button" class="btn link" id="ad-vgo">Apri l’elenco</button></div>`;
+    $("#ad-vpdf").onclick = () => varieStampa(l, `${longDate(a.giorno)} ${a.giorno.slice(0, 4)}`);
+    $("#ad-vgo").onclick = () => { closeModal(); goView("varie"); }; });
   $$("#rn-seg [data-rs]").forEach(b => b.onclick = async () => { const k = b.dataset.rs; if (k === rnStato(a)) return;
     if (k === "annullata" && !confirm("Segnare questa riunione come annullata? Resterà nell’archivio, barrata.")) return;
     const r = await api.meeting_state(a.id, k); if (r.error) return toast(r.error);
