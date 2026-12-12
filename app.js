@@ -47,9 +47,13 @@ const SECTIONS = [
   { id: "attivita", label: "Attività", short: "Attività", icon: "attivita", tabs: [["attivita", "Attività"]] },
   { id: "riepilogo", label: "Riepilogo", short: "Riepilogo", icon: "riepilogo", tabs: [["riepilogo", "Riepilogo"]] },
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
-  { id: "impostazioni", label: "Impostazioni", short: "Altro", icon: "impostazioni", tabs: [["impostazioni", "Profilo"], ["ruoli", "Ruoli"], ["plessi", "Plessi"], ["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"]] },
+  { id: "impostazioni", label: "Impostazioni", short: "Menu", icon: "impostazioni", tabs: [
+    ["impostazioni", "Impostazioni", [["impostazioni", "Account"], ["aspetto", "Colori"], ["appinfo", "App"]]],
+    ["ruoli", "Info CdI", [["ruoli", "Ruoli"], ["plessi", "Plessi"]]],
+    ["guida", "Guida"],
+    ["utenti", "Gestione", [["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"], ["copia", "Copia di sicurezza"]]]] },
 ];
-const ADMIN_TABS = ["utenti", "statistiche", "idee"];
+const ADMIN_TABS = ["utenti", "statistiche", "idee", "copia"];
 // App da telefono (web): menu raggruppato — Mie · Calendario · Documenti · Lavori · Altro. Sul Mac resta com'è.
 if (window.WEBAPI) {
   const cal = SECTIONS.find(g => g.id === "calendario"); cal.tabs = cal.tabs.filter(t => t[0] !== "documenti");
@@ -58,7 +62,8 @@ if (window.WEBAPI) {
     { id: "documenti", label: "Documenti", short: "Documenti", icon: "documenti", tabs: [["documenti", "Archivio"]] },
     { id: "lavori", label: "Lavori", short: "Lavori", icon: "attivita", tabs: [["attivita", "Attività"], ["riepilogo", "Riepilogo"], ["stanze", "Stanze"]] });
 }
-const sectionOf = v => SECTIONS.find(g => g.tabs.some(t => t[0] === v)) || SECTIONS[0];
+const sectionOf = v => SECTIONS.find(g => g.tabs.some(t => t[0] === v || (t[2] || []).some(x => x[0] === v))) || SECTIONS[0];
+const gruppoDi = (sec, v) => sec.tabs.find(t => t[0] === v && !t[2]) || sec.tabs.find(t => (t[2] || []).some(x => x[0] === v)) || sec.tabs.find(t => t[0] === v);
 const ROOM_VIEWS = ["calendario", "agenda", "riunioni", "attivita", "riepilogo"];   // qui conta la stanza scelta in alto
 const MONTH_VIEWS = ["calendario"];
 
@@ -364,6 +369,10 @@ const HELP = {
     <ol><li>Scegli l’anno scolastico in alto: ogni anno ha la sua guida.</li>
       <li>L’amministratore aggiunge e corregge i plessi; a settembre «Prepara…» copia l’anno prima, così si cambia solo quello che è cambiato.</li>
       <li><b>Esporta PDF</b> per stamparla o mandarla.</li></ol>` },
+  aspetto: { t: "Colori", h: `<p>Scegli la combinazione di colori che preferisci. Vale per te su questo dispositivo; di sera, con la modalità scura, l’app usa la versione scura dello stesso colore.</p>` },
+  appinfo: { t: "App", h: `<p>Come usare l’app anche su tablet o PC, rivedere la guida e le novità, sincronizzare a mano e controllare la versione.</p>` },
+  guida: { t: "Guida", h: `<p>Le domande più comuni su come si usa l’app, con risposte brevi. Tocca una domanda per aprirla.</p>` },
+  copia: { t: "Copia di sicurezza", h: `<p>Solo per l’amministratore: scarica in un file zip tutti i dati e i PDF dell’app. Le password non ci sono mai.</p>` },
   stanze: { t: "Stanze", h: `<p>Ogni tema ha il suo spazio. Nella <b>Generale</b> c'è tutto il gruppo; le altre stanze le vedono solo i loro membri.</p>
     <ol><li>Le stanze le crea l'amministratore, che sceglie chi ne fa parte e può archiviarle quando il tema è chiuso (lo storico resta).</li>
       <li>Chi viene tolto da una stanza smette subito di vederla, anche su questo Mac.</li></ol>` },
@@ -428,7 +437,7 @@ function renderView() {
   const sec = sectionOf(S.view);
   S.lastTab = S.lastTab || {}; S.lastTab[sec.id] = S.view;
   $$(".nav[data-sec]").forEach(b => b.classList.toggle("on", b.dataset.sec === sec.id));
-  $("#title").textContent = sec.id === "home" ? greeting() : sec.label;
+  { const g0 = gruppoDi(sec, S.view); $("#title").textContent = sec.id === "home" ? greeting() : sec.id === "impostazioni" && g0 ? g0[1] : sec.label; }
   if ($("#today-l")) { const t = new Date(); $("#today-l").textContent = `${GIORNI[t.getDay()].replace(/^./, c => c.toUpperCase())} ${t.getDate()} ${MESI[t.getMonth()]}`; }
   $("#monthnav").style.display = MONTH_VIEWS.includes(S.view) ? "" : "none";
   const rc = $("#roomchip"), cur = roomById(S.room);
@@ -439,15 +448,20 @@ function renderView() {
   rm.hidden = !ROOM_VIEWS.includes(S.view);
   rm.innerHTML = `<option value="">Tutte le stanze</option>` + openRooms().map(r => `<option value="${r.id}"${r.id === S.room ? " selected" : ""}>${esc(r.nome)}</option>`).join("");
   const tabs = sec.tabs.filter(([k]) => !ADMIN_TABS.includes(k) || isAdmin());
-  $("#subtabs").innerHTML = tabs.length > 1 ? tabs.map(([k, label]) => `<button data-tab="${k}" class="${k === S.view ? "on" : ""}">${label}</button>`).join("") : "";
-  $$("#subtabs [data-tab]").forEach(b => b.onclick = () => goView(b.dataset.tab));
+  const grp = gruppoDi(sec, S.view), figli = grp && grp[2] ? grp[2].filter(([k]) => !ADMIN_TABS.includes(k) || isAdmin()) : [];
+  S.lastSub = S.lastSub || {}; if (grp && grp[2]) S.lastSub[grp[0]] = S.view;
+  $("#subtabs").innerHTML = tabs.length > 1 ? tabs.map(([k, label]) => `<button data-tab="${k}" class="${grp && k === grp[0] ? "on" : ""}">${label}</button>`).join("") : "";
+  $$("#subtabs [data-tab]").forEach(b => b.onclick = () => goView((S.lastSub || {})[b.dataset.tab] || b.dataset.tab));
+  let sub2 = $("#subtabs2"); if (!sub2) { $("#subtabs").insertAdjacentHTML("afterend", `<nav class="subtabs2" id="subtabs2"></nav>`); sub2 = $("#subtabs2"); }
+  sub2.innerHTML = figli.length > 1 ? figli.map(([k, label]) => `<button data-tab2="${k}" class="${k === S.view ? "on" : ""}">${label}</button>`).join("") : "";
+  $$("#subtabs2 [data-tab2]").forEach(b => b.onclick = () => goView(b.dataset.tab2));
   const n = myOpenCount();
   $$("[data-sbadge]").forEach(b => { const v = b.dataset.sbadge === "home" ? n : 0; b.textContent = v || ""; b.hidden = !v; });
   $("#m-label").textContent = monthName(S.month);
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(openRooms().length && ["home", "calendario", "agenda", "attivita"].includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli, varie: viewVarie, plessi: viewPlessi })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida })[S.view]();
 }
 
 /* ==========================================================================
@@ -1262,6 +1276,44 @@ async function openAnno(anno) {
      ${momenti.map(m => `<h2 style="text-transform:capitalize">${nomeMese(m.k)}</h2><ul>${m.ev.map(e => `<li><b>${esc(e.x)}</b>${e.s ? `<div class="m">${esc(e.s)}</div>` : ""}</li>`).join("")}</ul>`).join("") || "<p>Ancora niente da raccontare.</p>"}`);
 }
 
+// Guida all'utilizzo: domande semplici, risposte di una o due righe
+function viewGuida() {
+  const M = TEL ? "Menu" : "Impostazioni", MIE = TEL ? "Mie" : "Le mie attività";
+  const voci = [
+    ["Cosa devo fare io?", `Apri «${MIE}»: trovi le attività e i follow-up assegnati a te, in ordine di data, e le prossime riunioni.`],
+    ["Come aggiungo un’attività?", "Premi «+ Nuova attività», scrivi il titolo, scegli la stanza, il giorno e chi se ne occupa. Poi «Salva»."],
+    ["Come segno che una cosa è fatta?", "Apri l’attività e tocca «Fatto». Per i piccoli passi (follow-up) basta spuntare il quadratino."],
+    ["Dove vedo le riunioni?", "In Agenda › Riunioni: le prossime con l’ordine del giorno e, sotto, l’archivio con decisioni e verbale."],
+    ["Come propongo un argomento per il Consiglio?", `Scrivilo nel riquadro «Da portare in CdI» della pagina «${MIE}», oppure in Agenda › Da portare in CdI. Tutti lo vedono, con il tuo nome.`],
+    ["Come trovo un documento?", "In Documenti: cerca una parola (anche dentro il testo dei PDF), tocca un tag o scegli «Linea del tempo». Tocca il documento per aprirlo."],
+    ["Chi è il riferimento per…?", `In ${M} › Info CdI: «Ruoli» dice chi è presidente, segretario, giunta e così via; «Plessi» i referenti di ogni scuola.`],
+    ["Come uso l’app sul tablet o sul PC?", `In ${M} › Impostazioni › App trovi il collegamento da mandarti su WhatsApp o per email, e il codice QR.`],
+    ["Posso cambiare i colori?", `Sì: ${M} › Impostazioni › Colori. Ognuno sceglie i suoi.`],
+    ["Come cambio la password?", `${M} › Impostazioni › Account. La password è solo tua: nessuno la vede, nemmeno l’amministratore.`],
+    ["Ho un’idea per migliorare l’app", "Tocca la lampadina in alto a destra e scrivila: arriva all’amministratore."],
+  ];
+  const admin = [
+    ["Caricare la convocazione", "Agenda › Riunioni › «Importa convocazione (PDF)»: l’app crea le riunioni con l’ordine del giorno e collega l’elenco «Da portare in CdI»."],
+    ["Caricare documenti", "Documenti › «Carica PDF»: l’app propone titolo, tipo, data e tag; controlli e salvi. Ti avvisa se sembra un doppione."],
+    ["Utenti, ruoli e plessi", `${M} › Gestione › Utenti per invitare e gestire gli account; i ruoli si assegnano dalla scheda di ogni utente; i plessi in Info CdI › Plessi.`],
+    ["Copia di sicurezza", `${M} › Gestione › Copia di sicurezza: scarica un file con tutti i dati e i PDF.`],
+  ];
+  const item = ([q, a]) => `<details class="gd"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`;
+  $("#view").innerHTML = `<div class="guida-pg">
+    <div class="card gd-top"><div><h2 style="margin:0 0 4px">Come si usa l’app</h2><p class="hint" style="margin:0">Tocca una domanda per vedere la risposta. In ogni pagina c’è anche il tasto «Aiuto».</p></div>
+      <button type="button" class="btn" id="gd-tour">Rivedi la guida in 6 passi</button></div>
+    <div class="card">${voci.map(item).join("")}</div>
+    ${isAdmin() ? `<div class="card" style="margin-top:16px"><h2>Solo per l’amministratore</h2>${admin.map(item).join("")}</div>` : ""}</div>`;
+  $("#gd-tour").onclick = () => showGuide();
+}
+
+function viewCopia() {
+  $("#view").innerHTML = `<div class="settings"><div class="card"><h2>Copia di sicurezza</h2>
+    <p class="hint">Scarica un file zip con tutto: riunioni, verbali, attività, commenti, documenti e i loro PDF, «Da portare in CdI» e guida ai plessi. Le password non ci sono. Conservalo in un posto sicuro (per esempio una chiavetta o il tuo cloud personale).</p>
+    <button type="button" class="btn" id="bk-go">Scarica la copia di sicurezza</button></div></div>`;
+  $("#bk-go").onclick = () => faiBackup($("#bk-go"));
+}
+
 /* ==========================================================================
    Copia di sicurezza (solo amministratore)
    ========================================================================== */
@@ -1468,6 +1520,9 @@ function openRoom(r) {
    Impostazioni (come Finanze: profilo, aspetto, sincronizzazione, programma con aggiornamento)
    ========================================================================== */
 function viewImpostazioni() {
+  setTimeout(() => { const grp = S.view === "aspetto" ? "aspetto" : S.view === "appinfo" ? "app" : "account";
+    const di = h => /Colori/.test(h) ? "aspetto" : /tablet o PC|Guida e novità|Sincronizzazione|^App$|Programma|Supabase|Prima volta|Come collegare/i.test(h) ? "app" : /Copia di sicurezza/.test(h) ? "no" : "account";
+    $$("#view .settings > .card").forEach(c => { const h = ($("h2", c) || {}).textContent || ""; c.classList.toggle("grp-off", (c.classList.contains("help") ? "app" : di(h.trim())) !== grp); }); }, 0);
   setTimeout(() => $$(".tema[data-tema]").forEach(b => b.onclick = async () => { const t = applyTema(b.dataset.tema);
     await api.ui_set("tema:" + (S.status.utente || ""), t); $$(".tema").forEach(x => x.classList.toggle("on", x.dataset.tema === t)); toast("Colori aggiornati"); }), 0);
   setTimeout(() => { const b = $("#bk-go"); if (b) b.onclick = () => faiBackup(b); }, 0);
@@ -1584,7 +1639,7 @@ async function bioCard() {
 const TEL = !!window.WEBAPI;
 const GUIDE = [
   { t: "Benvenuto!", d: "Questa è l’app del gruppo di lavoro del Consiglio d’Istituto. In 6 passi ti mostriamo come funziona: ci vuole un minuto.", i: "logo" },
-  { t: "Il menu", d: TEL ? "In basso trovi tutto: «Mie» (quello che è assegnato a te), Agenda, Documenti, Lavori e «Altro» per profilo e impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni."
+  { t: "Il menu", d: TEL ? "In basso trovi tutto: «Mie» (quello che è assegnato a te), Agenda, Documenti, Lavori e «Menu», con impostazioni e informazioni sul CdI (ruoli e plessi). Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni."
       : "Il menu è a destra: Le mie attività, Agenda, Attività, Riepilogo, Stanze e Impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni.", i: "home" },
   { t: "Le stanze", d: TEL ? "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Con il pulsante giallo in alto scegli quale stanza guardare."
       : "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Scegli nel menu a destra quale stanza guardare.", i: "stanze" },
