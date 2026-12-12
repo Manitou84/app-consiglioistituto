@@ -52,7 +52,7 @@ const SECTIONS = [
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
   { id: "impostazioni", label: "Impostazioni", short: "Menu", icon: "impostazioni", tabs: [
     ["impostazioni", "Impostazioni", [["impostazioni", "Account"], ["aspetto", "Colori"], ["appinfo", "App"]]],
-    ["consiglio", "Info CdI", [["consiglio", "Consiglio"], ["ruoli", "Ruoli"], ["plessi", "Plessi"]]],
+    ["consiglio", "Info CdI", [["consiglio", "Consiglio"], ["plessi", "Plessi"]]],
     ["guida", "Guida"],
     ["utenti", "Gestione", [["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"], ["copia", "Copia di sicurezza"]]]] },
 ];
@@ -341,7 +341,7 @@ function greeting() {
   const h = new Date().getHours(), n = ((S.status && S.status.nome) || "").split(" ")[0];
   return (h < 13 ? "Buongiorno" : h < 18 ? "Buon pomeriggio" : "Buonasera") + (n ? ", " + n : "");
 }
-function goView(v) { S.view = v; S.lastTab = S.lastTab || {}; S.lastTab[sectionOf(v).id] = v; pageEnter(); renderView(); for (const m of [$("#cmain"), $(".main"), $("#view")]) if (m) m.scrollTop = 0; }
+function goView(v) { if (v === "ruoli") v = "consiglio"; S.view = v; S.lastTab = S.lastTab || {}; S.lastTab[sectionOf(v).id] = v; pageEnter(); renderView(); for (const m of [$("#cmain"), $(".main"), $("#view")]) if (m) m.scrollTop = 0; }
 
 function bindShell() {
   $("#ideabtn").onclick = () => isAdmin() ? goView("idee") : openIdeas();
@@ -482,7 +482,7 @@ function renderView() {
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(writeRooms().length && (TEL ? ["calendario", "agenda", "attivita"] : ["home", "calendario", "agenda", "attivita"]).includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida, consiglio: viewConsiglio })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewConsiglio, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida, consiglio: viewConsiglio })[S.view]();
 }
 
 /* ==========================================================================
@@ -1318,7 +1318,7 @@ function viewGuida() {
     ["Dove vedo le riunioni?", "In Agenda › Riunioni: le prossime con l’ordine del giorno e, sotto, l’archivio con decisioni e verbale."],
     ["Come propongo un argomento per il Consiglio?", `Scrivilo nel riquadro «Da portare in CdI» della pagina «${MIE}», oppure in Agenda › Da portare in CdI. Tutti lo vedono, con il tuo nome.`],
     ["Come trovo un documento?", "In Documenti: cerca una parola (anche dentro il testo dei PDF), tocca un tag o scegli «Linea del tempo». Tocca il documento per aprirlo."],
-    ["Chi è il riferimento per…?", `In ${M} › Info CdI: «Ruoli» dice chi è presidente, segretario, giunta e così via; «Plessi» i referenti di ogni scuola.`],
+    ["Chi è il riferimento per…?", `In ${M} › Info CdI: «Consiglio» dice chi ne fa parte e chi è presidente, segretario, giunta e così via; «Plessi» i referenti di ogni scuola.`],
     ["Come metto l’app nella schermata Home?", "iPhone: apri il link in Safari, tocca Condividi (il quadrato con la freccia), poi «Aggiungi alla schermata Home» e «Aggiungi». Android: apri il link in Chrome, tocca i tre puntini in alto a destra e scegli «Aggiungi a schermata Home» (o «Installa app»). Poi aprila sempre dall’icona: così funzionano anche Face ID o l’impronta."],
     ["Come uso l’app sul tablet o sul PC?", `In ${M} › Impostazioni › App trovi il collegamento da mandarti su WhatsApp o per email, e il codice QR.`],
     ["Posso cambiare i colori?", `Sì: ${M} › Impostazioni › Colori. Ognuno sceglie i suoi.`],
@@ -1328,7 +1328,7 @@ function viewGuida() {
   const admin = [
     ["Caricare la convocazione", "Agenda › Riunioni › «Importa convocazione (PDF)»: l’app crea le riunioni con l’ordine del giorno e collega l’elenco «Da portare in CdI»."],
     ["Caricare documenti", "Documenti › «Carica PDF»: l’app propone titolo, tipo, data e tag; controlli e salvi. Ti avvisa se sembra un doppione."],
-    ["Utenti, ruoli e plessi", `${M} › Gestione › Utenti per invitare e gestire gli account; i ruoli si assegnano dalla scheda di ogni utente; i plessi in Info CdI › Plessi.`],
+    ["Utenti, Consiglio e plessi", `${M} › Gestione › Utenti per invitare e gestire gli account; la composizione del Consiglio e i plessi si modificano da Info CdI.`],
     ["Copia di sicurezza", `${M} › Gestione › Copia di sicurezza: scarica un file con tutti i dati e i PDF.`],
   ];
   const item = ([q, a]) => `<details class="gd"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`;
@@ -1738,7 +1738,7 @@ const GUIDE = [
   { t: "Le riunioni", d: "Apri una riunione per vedere l’ordine del giorno, il luogo e chi è presente. Dopo la seduta trovi le decisioni e il verbale in PDF. L’archivio si può vedere anche come linea del tempo.", i: "calendario", hl: 1 },
   { t: "Documenti", d: "L’archivio dei PDF del Consiglio, ordinato per mese: convocazioni, verbali, delibere, circolari. Cerca una parola (anche dentro i PDF), tocca un tag o passa alla linea del tempo.", i: "documenti", hl: 2 },
   { t: "Gruppo", d: "Il lavoro di tutti: le attività, il riepilogo di cosa è fatto e cosa manca, le stanze tematiche. Tutti possono vedere tutte le stanze, per stare allineati con i lavori ma dentro una stanza scrive solo chi ne fa parte (nella «Generale» scrivono tutti).", i: "attivita", hl: 3 },
-  { t: "Menu", d: "Impostazioni: account e password, accesso rapido con " + (TEL ? "Face ID o impronta" : "Touch ID") + " (così non devi riscrivere la password) e i colori dell’app, perché anche l’occhio vuole la sua parte. Poi Info CdI (chi fa parte del Consiglio, ruoli, referenti dei plessi) e la Guida.", i: "impostazioni", hl: 4 },
+  { t: "Menu", d: "Impostazioni: account e password, accesso rapido con " + (TEL ? "Face ID o impronta" : "Touch ID") + " (così non devi riscrivere la password) e i colori dell’app, perché anche l’occhio vuole la sua parte. Poi Info CdI (chi fa parte del Consiglio e i referenti dei plessi) e la Guida.", i: "impostazioni", hl: 4 },
   { t: "Il cassetto delle idee", d: "Qualcosa non funziona? Ti manca una funzione? Tocca la lampadina in alto a destra e scrivilo: arriva direttamente all’amministratore. Ogni segnalazione aiuta a migliorare l’app per tutti: non esitare, anche le idee più piccole sono benvenute!", i: "idea" },
   ...(TEL ? [IS_IOS
     ? { t: "Mettila nella schermata Home", d: "Così si apre come un’app vera, a tutto schermo e con Face ID. In Safari tocca Condividi (il quadrato con la freccia in su), scorri e scegli «Aggiungi alla schermata Home», poi «Aggiungi». Da quel momento aprila sempre dall’icona.", i: "condividi" }
