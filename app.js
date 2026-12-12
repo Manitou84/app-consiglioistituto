@@ -6,6 +6,22 @@
 "use strict";
 
 const APP_TITLE = "Consiglio d’Istituto";
+// combinazioni di colori: la scelta vale per la persona su questo dispositivo
+const TEMI = [
+  { id: "lavagna", n: "Lavagna", d: "verde e girasole", side: "#1F4D3F", on: "#F2A922", bg: "#FBF6EC", acc: "#C9441F" },
+  { id: "mare", n: "Mare", d: "blu notte e acqua", side: "#173F5F", on: "#5CC8D7", bg: "#F3F7FB", acc: "#1E5A82" },
+  { id: "lavanda", n: "Lavanda", d: "viola e rosa", side: "#3E2F63", on: "#F4A8C0", bg: "#F8F5FB", acc: "#5B4391" },
+  { id: "terracotta", n: "Terracotta", d: "mattone e albicocca", side: "#7A3420", on: "#F6C26B", bg: "#FBF4EE", acc: "#9C4426" },
+  { id: "grafite", n: "Grafite", d: "grigio e lime", side: "#2A2F36", on: "#A8E063", bg: "#F5F6F7", acc: "#3B4652" },
+];
+function applyTema(id) {
+  const t = TEMI.find(x => x.id === id) ? id : "lavagna";
+  if (t === "lavagna") delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema = t;
+  try { localStorage.setItem("cdi-tema", t); } catch (e) { }
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = TEMI.find(x => x.id === t).side;
+  return t;
+}
+try { applyTema(localStorage.getItem("cdi-tema") || "lavagna"); } catch (e) { }
 const MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 const MESI_BREVI = MESI.map(m => m.slice(0, 3));
 const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
@@ -1431,6 +1447,8 @@ function openRoom(r) {
    Impostazioni (come Finanze: profilo, aspetto, sincronizzazione, programma con aggiornamento)
    ========================================================================== */
 function viewImpostazioni() {
+  setTimeout(() => $$(".tema[data-tema]").forEach(b => b.onclick = async () => { const t = applyTema(b.dataset.tema);
+    await api.ui_set("tema:" + (S.status.utente || ""), t); $$(".tema").forEach(x => x.classList.toggle("on", x.dataset.tema === t)); toast("Colori aggiornati"); }), 0);
   setTimeout(() => { const b = $("#bk-go"); if (b) b.onclick = () => faiBackup(b); }, 0);
   const st = S.status;
   $("#view").innerHTML = `<div class="settings">
@@ -1446,6 +1464,13 @@ function viewImpostazioni() {
     ${isAdmin() ? `<div class="card"><h2>Copia di sicurezza</h2>
       <p class="hint">Scarica un file zip con tutto: riunioni, verbali, attività, commenti, documenti e i loro PDF, varie ed eventuali e guida ai plessi. Le password non ci sono. Conservalo in un posto sicuro (per esempio una chiavetta o il tuo cloud personale).</p>
       <button type="button" class="btn" id="bk-go">Scarica la copia di sicurezza</button></div>` : ""}
+
+    <div class="card"><h2>Colori dell’app</h2>
+      <p class="hint">Scegli la combinazione che preferisci: vale solo per te, su questo dispositivo. Di sera, se il telefono o il Mac è in modalità scura, l’app usa la versione scura dello stesso colore.</p>
+      <div class="temi">${TEMI.map(t => `<button type="button" class="tema${(document.documentElement.dataset.tema || "lavagna") === t.id ? " on" : ""}" data-tema="${t.id}" aria-label="Colori ${t.n}">
+        <span class="tema-prev" style="background:${t.bg}"><span class="s" style="background:${t.side}"><i class="o" style="background:${t.on}"></i><i></i><i></i></span>
+          <span class="c"><i style="background:${t.acc};width:60%"></i><i style="background:#0001"></i><i style="background:${t.on};width:40%"></i></span></span>
+        <b>${t.n}</b><small>${t.d}</small></button>`).join("")}</div></div>
 
     <div class="card devcard"><h2>Usa l'app anche su tablet o PC</h2>
       <div class="dev-in"><img src="qr-app.png" alt="Codice QR del link dell'app" class="qr" id="dv-qr" hidden>
@@ -1548,6 +1573,7 @@ const GUIDE = [
 ];
 async function welcome() {
   const u = S.status.utente || "";
+  try { const t = await api.ui_get("tema:" + u); if (t) applyTema(t); } catch (e) { }
   if (!(await api.ui_get("guida:" + u))) {
     const n = await api.news(); const last = n.news && n.news[0];
     if (last) await api.ui_set("novita:" + u, last.id);     // chi arriva ora non ha bisogno delle novità vecchie

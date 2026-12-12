@@ -38,7 +38,7 @@ h1, h2, h3, .modal h2 { font-family: var(--round); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 @media (prefers-color-scheme: dark) { .btn.primary { color: #10261C; } }
 .seg { border-radius: 10px; }
-.seg button.on { background: var(--yellow); color: #1F2A37; }
+.seg button.on { background: var(--yellow); color: var(--side-on-text); }
 .card { border-radius: var(--radius); }
 
 /* ---------- struttura: contenuto a sinistra, menu a destra ---------- */
@@ -212,7 +212,7 @@ button.card:hover { border-color: var(--line2); }
   .scuola .top h1 { color: var(--side-text); }
   /* data in alto: testo pieno e più grande, leggibile sul verde (prima era grigio-verde sottile e sembrava sfocato) */
   .scuola .top .hello { font-size: 13px; font-weight: 600; color: #FFFFFF; -webkit-font-smoothing: antialiased; letter-spacing: .01em; }
-  .scuola .top .hello b { color: #F2C14C; font-weight: 700; }
+  .scuola .top .hello b { color: var(--side-on); font-weight: 700; }
   .scuola .top .helpbtn { background: rgba(255, 255, 255, .14); border-color: transparent; color: var(--side-text); }
   .scuola .top .subtabs button { color: var(--side-muted); }
   .scuola .top .subtabs button.on { color: var(--side-text); border-bottom-color: var(--yellow); }
@@ -221,7 +221,7 @@ button.card:hover { border-color: var(--line2); }
   .scuola .ctools:has(#monthnav[style*="none"]) { display: flex; width: auto; order: 0; }
   .scuola .ctools:has(#monthnav[style*="none"]) .monthnav { display: none; }
   /* scelta della stanza: pulsante giallo girasole con testo scuro, leggibile sul verde (anche di sera) */
-  .scuola .top .room-m:not([hidden]) { -webkit-appearance: none; appearance: none; background-color: #F2C14C; color: #1E2A26;
+  .scuola .top .room-m:not([hidden]) { -webkit-appearance: none; appearance: none; background-color: var(--side-on); color: var(--side-on-text);
     border: 0; font-weight: 700; padding: 10px 40px 10px 14px; border-radius: 12px; opacity: 1; -webkit-text-fill-color: #1E2A26;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E2A26' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 12px center; background-size: 18px; }
@@ -245,3 +245,35 @@ button.card:hover { border-color: var(--line2); }
   .cal-d.has { background: color-mix(in srgb, var(--c-sca) 10%, transparent); }
   .cal-d.has.today { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 }
+
+/* ==========================================================================
+   Combinazioni di colori: ognuno sceglie la sua in Impostazioni (chiaro e scuro)
+   ========================================================================== */
+:root[data-tema="mare"] { --bg:#F3F7FB; --line:#DFE8EF; --line2:#C5D3DE; --side:#173F5F; --accent:#1E5A82; --accent-bg:#E1ECF5; --accent-text:#123A55;
+  --yellow:#5CC8D7; --navy:#173F5F; --grid:rgba(23,63,95,.05); --side-muted:#B7CDE0; --side-on:#5CC8D7; --side-on-text:#0B2533; --shadow:0 1px 0 #DFE8EF; }
+:root[data-tema="lavanda"] { --bg:#F8F5FB; --line:#E7E0F0; --line2:#D0C5E0; --side:#3E2F63; --accent:#5B4391; --accent-bg:#ECE7F6; --accent-text:#34265A;
+  --yellow:#F4A8C0; --navy:#3E2F63; --grid:rgba(62,47,99,.05); --side-muted:#CFC5E6; --side-on:#F4A8C0; --side-on-text:#3A1428; --shadow:0 1px 0 #E7E0F0; }
+:root[data-tema="terracotta"] { --bg:#FBF4EE; --line:#F0E1D5; --line2:#DFC7B5; --side:#7A3420; --accent:#9C4426; --accent-bg:#F7E6DD; --accent-text:#5E2615;
+  --yellow:#F6C26B; --navy:#7A3420; --grid:rgba(122,52,32,.05); --side-muted:#EBC9BA; --side-on:#F6C26B; --side-on-text:#3A2208; --shadow:0 1px 0 #F0E1D5; }
+:root[data-tema="grafite"] { --bg:#F5F6F7; --line:#E4E7EA; --line2:#CDD2D7; --side:#2A2F36; --accent:#3B4652; --accent-bg:#E8EBEE; --accent-text:#222A31;
+  --yellow:#A8E063; --navy:#2A2F36; --grid:rgba(42,47,54,.05); --side-muted:#C3C8CE; --side-on:#A8E063; --side-on-text:#1C2A0C; --shadow:0 1px 0 #E4E7EA; }
+@media (prefers-color-scheme: dark) {
+  :root[data-tema="mare"] { --bg:#121C25; --panel:#1A2733; --side:#0E2233; --line:#2A3A48; --line2:#3E5263; --accent:#8CC8EE; --accent-bg:#183246; --accent-text:#CFE6F7;
+    --yellow:#6FD3E0; --side-on:#6FD3E0; --side-on-text:#0B2533; --side-muted:#9DB4C6; --grid:rgba(255,255,255,.025); --shadow:none; }
+  :root[data-tema="lavanda"] { --bg:#1A1624; --panel:#251F33; --side:#221A38; --line:#352C47; --line2:#4B4060; --accent:#C6B4F0; --accent-bg:#2F2647; --accent-text:#E6DDFA;
+    --yellow:#F4A8C0; --side-on:#F4A8C0; --side-on-text:#3A1428; --side-muted:#ADA2C6; --grid:rgba(255,255,255,.025); --shadow:none; }
+  :root[data-tema="terracotta"] { --bg:#221713; --panel:#2E201A; --side:#3A1A10; --line:#44302A; --line2:#5C443B; --accent:#F0A889; --accent-bg:#452A20; --accent-text:#FAD9CB;
+    --yellow:#F6C26B; --side-on:#F6C26B; --side-on-text:#3A2208; --side-muted:#C9A698; --grid:rgba(255,255,255,.025); --shadow:none; }
+  :root[data-tema="grafite"] { --bg:#121417; --panel:#1C2024; --side:#15181C; --line:#2C3238; --line2:#424A52; --accent:#B9C4CF; --accent-bg:#252B31; --accent-text:#E2E8EE;
+    --yellow:#A8E063; --side-on:#A8E063; --side-on-text:#1C2A0C; --side-muted:#9AA3AC; --grid:rgba(255,255,255,.025); --shadow:none; }
+}
+.temi { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin-top:6px; }
+.tema { border:2px solid var(--line); border-radius:14px; background:var(--panel); padding:8px; cursor:pointer; text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:8px; }
+.tema.on { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-bg); }
+.tema-prev { height:58px; border-radius:10px; display:flex; overflow:hidden; border:1px solid rgba(0,0,0,.06); }
+.tema-prev .s { width:38%; display:flex; flex-direction:column; gap:5px; padding:8px 6px; }
+.tema-prev .s i { height:7px; border-radius:4px; background:rgba(255,255,255,.35); }
+.tema-prev .s i.o { height:9px; }
+.tema-prev .c { flex:1; padding:8px; display:flex; flex-direction:column; gap:5px; }
+.tema-prev .c i { height:7px; border-radius:4px; }
+.tema b { font-size:14px; } .tema small { color:var(--muted); font-size:12px; display:block; margin-top:-6px; }

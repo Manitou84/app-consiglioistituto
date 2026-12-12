@@ -313,10 +313,10 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 
 /* ---------- cosa abbiamo fatto quest'anno ---------- */
 .anno-btn{display:flex;align-items:center;gap:14px;width:100%;text-align:left;margin:0 0 16px;padding:14px 16px;border-radius:16px;border:0;cursor:pointer;font:inherit;
-  background:linear-gradient(120deg,var(--side) 0%,#2E6553 100%);color:#fff}
+  background:linear-gradient(120deg,var(--side) 0%,color-mix(in srgb,var(--side) 78%,#fff) 100%);color:#fff}
 .anno-btn b{display:block;font-size:16px}.anno-btn small{display:block;opacity:.85;font-size:13px;margin-top:2px}
-.anno-ico{flex:none;width:42px;height:42px;border-radius:12px;background:#F2C14C;display:grid;place-items:center}
-.anno-ico svg{width:24px;height:24px;fill:#2A1E05}.anno-go{margin-left:auto;font-size:26px;opacity:.8}
+.anno-ico{flex:none;width:42px;height:42px;border-radius:12px;background:var(--side-on);display:grid;place-items:center}
+.anno-ico svg{width:24px;height:24px;fill:var(--side-on-text)}.anno-go{margin-left:auto;font-size:26px;opacity:.8}
 .an-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:4px 0 16px}
 .an-kpi div{background:var(--bg);border-radius:12px;padding:10px 12px}.an-kpi b{display:block;font-size:26px;color:var(--coral)}.an-kpi span{font-size:12px;color:var(--muted);font-weight:600}
 .an-m h3{text-transform:capitalize;margin:14px 0 6px;font-size:15px}
@@ -329,7 +329,7 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
   .scuola .top .subtabs::-webkit-scrollbar{display:none}.scuola .top .subtabs button{white-space:nowrap;flex:none}}
 .g-art.g3{background:#2F6F8F}.g-art.g4{background:#2E8B57}.g-art.g5{background:#F2A922}.g-art.g5 svg{stroke:#2A1E05}
 .vr-add{display:flex;gap:8px;margin-bottom:16px;padding:12px}.vr-add input{flex:1;min-width:0}
-.vr-n{background:var(--yellow,#F2A922)!important;color:#2A1E05!important}
+.vr-n{background:var(--side-on)!important;color:var(--side-on-text)!important}
 .vr-a{flex:none;display:flex;gap:2px;align-items:center}.vr-a .btn.link:disabled{opacity:.25}
 .vr-sed-h{display:flex;align-items:center;justify-content:space-between;gap:8px}.vb-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
 @media (max-width:820px){.vr{flex-wrap:wrap}.vr-a{width:100%;justify-content:flex-end;margin-top:-4px}}
@@ -337,7 +337,7 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 /* ==========================================================================
    Rifinitura estetica: vetro sfocato, sottomenu a pillola, finestre su sfondo sfocato
    ========================================================================== */
-:root{--glass:rgba(31,77,63,.84);--glass-blur:blur(22px) saturate(170%)}
+:root{--glass:color-mix(in srgb,var(--side) 84%,transparent);--glass-blur:blur(22px) saturate(170%)}
 #view.enter{animation:vEnter .22s ease-out}
 @keyframes vEnter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 /* finestre: dietro si sfoca invece di scurirsi */
@@ -345,9 +345,9 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 .overlay .modal{animation:mIn .22s cubic-bezier(.2,.9,.3,1.1)}
 @keyframes ovIn{from{opacity:0}to{opacity:1}}@keyframes mIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
 /* sottomenu a pillola (Mac e telefono) */
-.scuola .top .subtabs:not(:empty){display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:rgba(31,77,63,.07);margin:12px 0 12px}
+.scuola .top .subtabs:not(:empty){display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:color-mix(in srgb,var(--side) 8%,transparent);margin:12px 0 12px}
 .scuola .top .subtabs button{border:0!important;border-radius:9px;padding:7px 14px!important;transition:background .15s,color .15s}
-.scuola .top .subtabs button.on{background:var(--yellow,#F2A922);color:#1E2A26!important;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.scuola .top .subtabs button.on{background:var(--side-on);color:var(--side-on-text)!important;box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .scuola .top{padding-bottom:0}
 /* pulsanti: un filo di vita */
 .btn{transition:transform .08s,background .15s,border-color .15s}.btn:active:not(:disabled){transform:scale(.97)}
@@ -364,7 +364,7 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
   .rside{background:var(--glass)!important;-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);box-shadow:0 -1px 0 rgba(255,255,255,.08)!important}
   .scuola .top .subtabs:not(:empty){display:flex;width:100%;background:rgba(255,255,255,.12);margin:10px 0 12px}
   .scuola .top .subtabs button{flex:1 0 auto;padding:7px 10px!important}
-  .scuola .top .subtabs button.on{color:#1E2A26!important}
+  .scuola .top .subtabs button.on{color:var(--side-on-text)!important}
   .tl-h{position:static}
   .modal{box-shadow:0 -10px 40px rgba(0,0,0,.18)}
   #toast{bottom:calc(92px + env(safe-area-inset-bottom))!important}
