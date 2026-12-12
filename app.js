@@ -108,6 +108,7 @@ const memberName = id => { const m = memberById(id); return m ? m.nome : "—"; 
 const rooms = () => (S.data && S.data.rooms) || [];
 const roomById = id => rooms().find(r => r.id === id);
 const openRooms = () => rooms().filter(r => !r.archiviata);
+const nomeBreve = () => { const n = String((S.status && S.status.nome) || "").trim().split(/\s+/)[0]; return n || "Mie"; };
 const writeRooms = () => openRooms().filter(r => r.mia || isAdmin());   // tutti vedono tutto, si scrive solo nelle proprie stanze
 const puoScrivere = room => !!(room && !room.archiviata && (room.mia || isAdmin()));
 const initials = n => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
@@ -439,6 +440,7 @@ function renderView() {
   const sec = sectionOf(S.view);
   S.lastTab = S.lastTab || {}; S.lastTab[sec.id] = S.view;
   $$(".nav[data-sec]").forEach(b => b.classList.toggle("on", b.dataset.sec === sec.id));
+  { const hb = $('.nav[data-sec="home"] .ls'); if (hb) hb.textContent = nomeBreve(); }
   { const g0 = gruppoDi(sec, S.view); $("#title").textContent = sec.id === "home" ? greeting() : sec.id === "impostazioni" && g0 ? g0[1] : sec.label; }
   if ($("#today-l")) { const t = new Date(); $("#today-l").textContent = `${GIORNI[t.getDay()].replace(/^./, c => c.toUpperCase())} ${t.getDate()} ${MESI[t.getMonth()]}`; }
   $("#monthnav").style.display = MONTH_VIEWS.includes(S.view) ? "" : "none";
@@ -1280,7 +1282,7 @@ async function openAnno(anno) {
 
 // Guida all'utilizzo: domande semplici, risposte di una o due righe
 function viewGuida() {
-  const M = TEL ? "Menu" : "Impostazioni", MIE = TEL ? "Mie" : "Le mie attività";
+  const M = TEL ? "Menu" : "Impostazioni", MIE = TEL ? nomeBreve() : "Le mie attività";
   const voci = [
     ["Cosa devo fare io?", `Apri «${MIE}»: trovi le attività e i follow-up assegnati a te, in ordine di data, e le prossime riunioni.`],
     ["Come aggiungo un’attività?", "Premi «+ Nuova attività», scrivi il titolo, scegli la stanza, il giorno e chi se ne occupa. Poi «Salva»."],
@@ -1641,12 +1643,12 @@ async function bioCard() {
 const TEL = !!window.WEBAPI;
 const GUIDE = [
   { t: "Benvenuto!", d: "Questa è l’app del gruppo di lavoro del Consiglio d’Istituto. In 6 passi ti mostriamo come funziona: ci vuole un minuto.", i: "logo" },
-  { t: "Il menu", d: TEL ? "In basso trovi tutto: «Mie» (quello che è assegnato a te), Agenda, Documenti, Gruppo (il lavoro di tutti) e «Menu», con impostazioni e informazioni sul CdI (ruoli e plessi). Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni."
+  { t: "Il menu", d: TEL ? "In basso trovi tutto: il tasto con il tuo nome (quello che è assegnato a te), Agenda, Documenti, Gruppo (il lavoro di tutti) e «Menu», con impostazioni e informazioni sul CdI (ruoli e plessi). Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni."
       : "Il menu è a destra: Le mie attività, Agenda, Attività, Riepilogo, Stanze e Impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni.", i: "home" },
   { t: "Le stanze", d: (TEL ? "Ogni argomento ha la sua stanza. Con il pulsante giallo in alto scegli quale guardare." : "Ogni argomento ha la sua stanza. Scegli nel menu a destra quale guardare.") + " Tutti vedono tutto, così siamo allineati; si scrive nella «Generale» e nelle stanze di cui si fa parte.", i: "stanze" },
   { t: "Riunioni", d: "In Agenda › Riunioni trovi le prossime riunioni con l’ordine del giorno e l’archivio di quelle passate, con decisioni e verbale. Puoi vederle anche come linea del tempo.", i: "calendario" },
-  { t: "Attività e follow-up", d: "Con «+ Nuova attività» crei un compito, gli dai una data e lo assegni a qualcuno. Aprilo per commentare o aggiungere i follow-up, i piccoli passi. Quello che tocca a te lo trovi sempre in «" + (TEL ? "Mie" : "Le mie attività") + "».", i: "attivita" },
-  { t: "Documenti e CdI", d: "In Documenti c’è l’archivio dei PDF del consiglio, ordinato per mese. In Agenda › Da portare in CdI (e nella pagina «"+(TEL ? "Mie" : "Le mie attività")+"») scrivi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
+  { t: "Attività e follow-up", d: "Con «+ Nuova attività» crei un compito, gli dai una data e lo assegni a qualcuno. Aprilo per commentare o aggiungere i follow-up, i piccoli passi. Quello che tocca a te lo trovi sempre " + (TEL ? "nel tasto con il tuo nome, in basso a sinistra." : "in «Le mie attività».") , i: "attivita" },
+  { t: "Documenti e CdI", d: "In Documenti c’è l’archivio dei PDF del consiglio, ordinato per mese. In Agenda › Da portare in CdI (e "+(TEL ? "nella tua pagina, il tasto con il tuo nome" : "nella pagina «Le mie attività»")+") scrivi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
 ];
 async function welcome() {
   const u = S.status.utente || "";
