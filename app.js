@@ -54,9 +54,9 @@ const SECTIONS = [
     ["impostazioni", "Impostazioni", [["impostazioni", "Account"], ["aspetto", "Colori"], ["appinfo", "App"]]],
     ["consiglio", "Info CdI", [["consiglio", "Consiglio"], ["plessi", "Plessi"]]],
     ["guida", "Guida"],
-    ["utenti", "Gestione", [["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"], ["copia", "Copia di sicurezza"]]]] },
+    ["utenti", "Gestione", [["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"], ["testi", "Testi"], ["copia", "Copia di sicurezza"]]]] },
 ];
-const ADMIN_TABS = ["utenti", "statistiche", "idee", "copia"];
+const ADMIN_TABS = ["utenti", "statistiche", "idee", "copia", "testi"];
 // App da telefono (web): menu raggruppato — Mie · Agenda · Documenti · Gruppo · Menu. Sul Mac resta com'è.
 if (window.WEBAPI) {
   const cal = SECTIONS.find(g => g.id === "calendario"); cal.tabs = cal.tabs.filter(t => t[0] !== "documenti");
@@ -392,6 +392,7 @@ const HELP = {
       <li>«In attesa di approvazione» vuol dire che la carica è stata proposta ma non ancora votata in seduta.</li>
       <li>La pagina la aggiorna solo l’amministratore.</li></ol>` },
   guida: { t: "Guida", h: `<p>Le domande più comuni su come si usa l’app, con risposte brevi. Tocca una domanda per aprirla.</p>` },
+  testi: { t: "Testi", h: `<p>Solo per l’amministratore: il modello del messaggio di invito al Consiglio che si inoltra ai genitori. Le parole tra graffe ({numero}, {data}, {ora}, {luogo}, {odg}) si riempiono da sole con i dati della convocazione.</p>` },
   copia: { t: "Copia di sicurezza", h: `<p>Solo per l’amministratore: scarica in un file zip tutti i dati e i PDF dell’app. Le password non ci sono mai.</p>` },
   stanze: { t: "Stanze", h: `<p>Ogni tema ha il suo spazio. Nella <b>Generale</b> scrive tutto il gruppo; nelle altre scrivono i loro membri. Leggere, invece, possono tutti.</p>
     <ol><li>Le stanze le crea l'amministratore, che sceglie chi ne fa parte e può archiviarle quando il tema è chiuso (lo storico resta).</li>
@@ -482,7 +483,7 @@ function renderView() {
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(writeRooms().length && (TEL ? ["calendario", "agenda", "attivita"] : ["home", "calendario", "agenda", "attivita"]).includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewConsiglio, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida, consiglio: viewConsiglio })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewConsiglio, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida, consiglio: viewConsiglio, testi: viewTesti })[S.view]();
 }
 
 /* ==========================================================================
@@ -705,7 +706,7 @@ function openActivityForm(a, preset) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const r = await api.save_activity({ id: a && a.id, tipo, stato, titolo: $("#a-tit").value, stanza_id: $("#a-room").value,
       assegnata_a: tipo === "riunione" ? null : $("#a-who").value, giorno: $("#a-day").value, ora: $("#a-ora").value, descrizione: $("#a-desc").value,
-      odg: tipo === "riunione" ? { punti: readOdg().filter(p => p.t.trim()), presenti, pdf: pdfVb, annullata: parseOdg(x.odg).annullata, conv: parseOdg(x.odg).conv } : null });
+      odg: tipo === "riunione" ? { punti: readOdg().filter(p => p.t.trim()), presenti, pdf: pdfVb, annullata: parseOdg(x.odg).annullata, conv: parseOdg(x.odg).conv, numero: parseOdg(x.odg).numero } : null });
     if (r.error) return $("#a-err").textContent = r.error;
     toast("Salvato"); await refresh();
     const saved = S.data.activities.find(z => z.id === r.id); if (saved) openActivity(saved); else closeModal();
@@ -723,7 +724,7 @@ function parseOdg(v) {
   let x; try { x = typeof v === "string" ? JSON.parse(v) : v; } catch (e) { x = null; }
   if (Array.isArray(x)) x = { punti: x };
   x = x && typeof x === "object" ? x : {};
-  return { punti: (Array.isArray(x.punti) ? x.punti : []).filter(p => p && p.t), presenti: Array.isArray(x.presenti) ? x.presenti : [], pdf: x.pdf && x.pdf.path ? x.pdf : null, annullata: x.annullata === true, conv: x.conv || null };
+  return { punti: (Array.isArray(x.punti) ? x.punti : []).filter(p => p && p.t), presenti: Array.isArray(x.presenti) ? x.presenti : [], pdf: x.pdf && x.pdf.path ? x.pdf : null, annullata: x.annullata === true, conv: x.conv || null, numero: Number.isInteger(x.numero) ? x.numero : null };
 }
 // stato di una riunione: deciso a mano (svolta/annullata) oppure dalla data
 const rnStato = a => parseOdg(a.odg).annullata ? "annullata" : a.stato === "fatto" || (a.giorno || "9999") < today() ? "svolta" : "programma";
@@ -769,7 +770,7 @@ function openVerbale(a) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const punti = o.punti.map((x, i) => ({ ...x, d: $(`.vb-d[data-i="${i}"]`).value }));
     const presenti = $$(".vb-chip input:checked").map(c => c.value);
-    const r = await api.save_minutes(a.id, { punti, presenti, pdf: o.pdf, annullata: o.annullata, conv: o.conv }); if (r.error) return $("#vb-err").textContent = r.error;
+    const r = await api.save_minutes(a.id, { punti, presenti, pdf: o.pdf, annullata: o.annullata, conv: o.conv, numero: o.numero }); if (r.error) return $("#vb-err").textContent = r.error;
     toast("Verbale salvato"); await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n); else closeModal(); };
 }
 
@@ -875,12 +876,15 @@ function previewConvocazione(c, file) {
         const up = await api.doc_upload(file.b64, { ...meta, stanza_id: gen, testo: file.testo, nome_file: file.nome });
         if (up.error) convNota = " · PDF non archiviato: " + up.error; else { convId = up.id; convNota = " · convocazione salvata in Documenti"; DOCS.list = null; } }
     }
+    // numero del Consiglio: dalla convocazione (es. «XXVIII seduta»), altrimenti il successivo dell'ultimo noto
+    const numConv = numeroDaTesto(file && file.testo), numMax = Math.max(0, ...S.data.activities.map(x => parseOdg(x.odg).numero || 0));
+    const numero = numConv || (numMax ? numMax + 1 : null);
     const fatte = [];
     for (const el of todo) {
       const punti = $(".cv-p", el).value.split("\n").map(t => t.trim()).filter(Boolean).slice(0, 30).map(t => ({ t: t.slice(0, 200), chi: null, min: 0 }));
       const giorno = $(".cv-g", el).value;
       const r = await api.save_activity({ tipo: "riunione", stato: "da_fare", titolo: $(".cv-t", el).value, stanza_id: $(".cv-r", el).value,
-        giorno, ora: $(".cv-o", el).value, descrizione: $(".cv-d", el).value, assegnata_a: null, odg: { punti, presenti: [], conv: convId } });
+        giorno, ora: $(".cv-o", el).value, descrizione: $(".cv-d", el).value, assegnata_a: null, odg: { punti, presenti: [], conv: convId, numero } });
       if (r.error) return $("#cv-err").textContent = r.error;
       fatte.push({ id: r.id, giorno, varie: punti.some(p => /varie/i.test(p.t)) });
     }
@@ -1320,6 +1324,7 @@ function viewGuida() {
     ["Come trovo un documento?", "In Documenti: cerca una parola (anche dentro il testo dei PDF), tocca un tag o scegli «Linea del tempo». Tocca il documento per aprirlo."],
     ["Chi è il riferimento per…?", `In ${M} › Info CdI: «Consiglio» dice chi ne fa parte e chi è presidente, segretario, giunta e così via; «Plessi» i referenti di ogni scuola.`],
     ["Come metto l’app nella schermata Home?", "iPhone: apri il link in Safari, tocca Condividi (il quadrato con la freccia), poi «Aggiungi alla schermata Home» e «Aggiungi». Android: apri il link in Chrome, tocca i tre puntini in alto a destra e scegli «Aggiungi a schermata Home» (o «Installa app»). Poi aprila sempre dall’icona: così funzionano anche Face ID o l’impronta."],
+    ["Come invito i genitori al Consiglio?", "Apri la riunione in Agenda › Riunioni e tocca «Invito per i genitori»: il messaggio è già pronto, con numero del Consiglio, data, ora, sala e ordine del giorno. «Inoltra su WhatsApp» lo manda con il PDF della convocazione: scegli il gruppo e invia."],
     ["Come uso l’app sul tablet o sul PC?", `In ${M} › Impostazioni › App trovi il collegamento da mandarti su WhatsApp o per email, e il codice QR.`],
     ["Posso cambiare i colori?", `Sì: ${M} › Impostazioni › Colori. Ognuno sceglie i suoi.`],
     ["Come cambio la password?", `${M} › Impostazioni › Account. La password è solo tua: nessuno la vede, nemmeno l’amministratore.`],
@@ -1394,6 +1399,93 @@ function schedaConsiglio(r) {
     if (x.error) return $("#ce-err").textContent = x.error; closeModal(); toast("Salvato"); viewConsiglio(true); };
 }
 
+/* ==========================================================================
+   Invito al Consiglio d'Istituto per i genitori: testo (modello dell'amministratore) + PDF della convocazione
+   ========================================================================== */
+const INVITO_BASE = "🟢✳️📳🔸✴️🔸📳✳️🟢\nINVITO al {numero} Consiglio d'Istituto.\nSperando di fare cosa gradita, inviamo l'invito per partecipare al prossimo CdI, {data} dalle ore {ora} presso {luogo} con il seguente OdG:\n{odg}\nVi aspettiamo numerosi!\nGenitori CdI.\n🟢✳️📳🔸✴️🔸📳✳️🟢";
+function romano(n) { const t = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]; let s = ""; for (const [v, r] of t) while (n >= v) { s += r; n -= v; } return s; }
+function daRomano(s) { const v = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }; let n = 0; s = String(s).toUpperCase(); for (let i = 0; i < s.length; i++) { const a = v[s[i]], b = v[s[i + 1]] || 0; if (!a) return 0; n += a < b ? -a : a; } return romano(n) === s ? n : 0; }
+function numeroDaTesto(t) {
+  t = String(t || "");
+  let m = /\b([IVXLC]{1,8})\s*(?:ª|°|\^)?\s*(?:seduta|consiglio d)/.exec(t); if (m && daRomano(m[1])) return daRomano(m[1]);
+  m = /seduta\s*(?:n\.?|n°|numero)\s*(\d{1,3})/i.exec(t); if (m) return +m[1];
+  m = /\b(\d{1,3})\s*(?:ª|°|\^)\s*seduta/i.exec(t); if (m) return +m[1];
+  return null;
+}
+// solo la sala (prima parte della descrizione), con l'articolo: «la Sala Sparacino…», «l’Aula magna»
+function luogoDi(d) {
+  let l = String(d || "").split(" · ")[0].trim(); if (!l) return "";
+  if (/^(la|il|lo|l’|l'|i|gli|le)\s/i.test(l)) return l;
+  if (/^(aula|auditorium|atrio)\b/i.test(l)) return "l’" + l;
+  if (/^(sala|palestra|biblioteca|sede|scuola|mensa)\b/i.test(l)) return "la " + l;
+  return l;
+}
+async function openInvito(a) {
+  const conv = parseOdg(a.odg).conv;
+  const sedute = (conv ? S.data.activities.filter(x => x.tipo === "riunione" && !x.deleted_at && parseOdg(x.odg).conv === conv) : [a])
+    .sort((x, y) => ((x.giorno || "") + (x.ora || "")).localeCompare((y.giorno || "") + (y.ora || "")));
+  let numero = sedute.map(x => parseOdg(x.odg).numero).find(Boolean) || null;
+  if (!numero) { const m = Math.max(0, ...S.data.activities.map(x => parseOdg(x.odg).numero || 0)); numero = m ? m + 1 : null; }
+  const tr = await api.testo_get("invito_cdi"), modello = (tr && tr.testo) || INVITO_BASE;
+  const primo = sedute[0], d = new Date(primo.giorno + "T12:00:00");
+  const data = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]} ${d.getFullYear()}`;
+  const odgTesto = () => sedute.length > 1
+    ? sedute.map(x => `▪️ ${x.titolo}${x.ora ? ` (ore ${x.ora})` : ""}:\n` + parseOdg(x.odg).punti.map((p, i) => `${i + 1}. ${p.t}`).join("\n")).join("\n")
+    : parseOdg(primo.odg).punti.map((p, i) => `${i + 1}. ${p.t}`).join("\n");
+  const testo = n => modello.replaceAll("{numero}", n ? romano(n) : "…").replaceAll("{data}", data).replaceAll("{ora}", primo.ora || "…")
+    .replaceAll("{luogo}", luogoDi(primo.descrizione) || "…").replaceAll("{odg}", odgTesto());
+  // il PDF della convocazione si prepara subito: il telefono permette di condividerlo solo al tocco
+  let pdfFile = null;
+  modal(`<h2>Invito per i genitori</h2>
+    <p class="hint" style="margin-top:-6px">Il testo segue il modello ${isAdmin() ? "che puoi cambiare in Menu › Gestione › Testi" : "preparato dall’amministratore"}.</p>
+    ${isAdmin() ? `<label class="f inv-num"><span>Numero del Consiglio</span><input type="number" id="inv-n" min="1" max="999" value="${numero || ""}" placeholder="es. 28"><b id="inv-r">${numero ? romano(numero) : ""}</b></label>` : ""}
+    <pre class="inv-prev" id="inv-t"></pre>
+    <p class="hint" id="inv-pdf">${conv ? "Preparo il PDF della convocazione…" : "Questa riunione non ha il PDF della convocazione: si invia solo il testo."}</p>
+    <p class="err" id="inv-err"></p>
+    <div class="actions inv-acts"><button type="button" class="btn" id="inv-copy">Copia testo</button><div class="grow"></div>
+      <button type="button" class="btn" id="inv-no">Chiudi</button><button type="button" class="btn primary" id="inv-wa">Inoltra su WhatsApp</button></div>`);
+  $("#mform").style.width = "560px";
+  const draw = () => { $("#inv-t").textContent = testo(numero); };
+  draw();
+  if ($("#inv-n")) $("#inv-n").oninput = async e => { const n = parseInt(e.target.value) || null; numero = n && n < 1000 ? n : null; $("#inv-r").textContent = numero ? romano(numero) : ""; draw(); };
+  if ($("#inv-n")) $("#inv-n").onchange = async () => { for (const x of sedute) { const o = parseOdg(x.odg); await api.save_minutes(x.id, { punti: o.punti, presenti: o.presenti, pdf: o.pdf, annullata: o.annullata, conv: o.conv, numero }); } await refresh(); };
+  $("#inv-no").onclick = closeModal;
+  const copia = async () => { const t = testo(numero); try { await navigator.clipboard.writeText(t); return true; } catch (e) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); const ok = document.execCommand("copy"); ta.remove(); return ok; } };
+  $("#inv-copy").onclick = async () => toast((await copia()) ? "Testo copiato" : "Non riesco a copiare");
+  if (conv) {
+    const r = await api.doc_link(conv);
+    if (!r.error && r.url) try { const b = await (await fetch(r.url)).blob(); pdfFile = new File([b], "Convocazione Consiglio d'Istituto.pdf", { type: "application/pdf" }); $("#inv-pdf").textContent = "Il PDF della convocazione è pronto: parte insieme al testo."; }
+      catch (e) { $("#inv-pdf").textContent = "Non riesco a scaricare il PDF: si invia solo il testo."; }
+    else $("#inv-pdf").textContent = "Non trovo il PDF della convocazione: si invia solo il testo.";
+  }
+  $("#inv-wa").onclick = async () => {
+    const t = testo(numero);
+    if (!numero && isAdmin()) return $("#inv-err").textContent = "Scrivi il numero del Consiglio";
+    copia();   // il testo è anche negli appunti: se WhatsApp lo perde per strada, basta incollarlo
+    if (navigator.share && pdfFile && navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+      try { await navigator.share({ files: [pdfFile], text: t }); toast("Scegli il gruppo WhatsApp. Il testo è anche copiato, se serve incollalo"); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    if (navigator.share && !pdfFile) { try { await navigator.share({ text: t }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank");
+    toast(pdfFile ? "WhatsApp si apre con il testo; il PDF allegalo dalla riunione («Convocazione (PDF)»)" : "WhatsApp si apre con il testo: scegli il gruppo");
+  };
+}
+// Menu › Gestione › Testi: il modello dell'invito (solo amministratore)
+async function viewTesti() {
+  $("#view").innerHTML = `<div class="card"><p class="muted">Carico…</p></div>`;
+  const r = await api.testo_get("invito_cdi"); if (S.view !== "testi") return;
+  const t = (r && r.testo) || INVITO_BASE;
+  $("#view").innerHTML = `<div class="settings"><div class="card"><h2>Invito al Consiglio d’Istituto</h2>
+    <p class="hint">È il messaggio che si inoltra nelle chat dei genitori dal pulsante «Invito per i genitori» di ogni riunione. Le parole tra graffe si riempiono da sole:
+      <b>{numero}</b> numero romano del Consiglio, <b>{data}</b> giorno, <b>{ora}</b> ora di inizio, <b>{luogo}</b> sala, <b>{odg}</b> ordine del giorno della convocazione.</p>
+    <textarea id="ts-t" rows="12" maxlength="4000" class="ts-area">${esc(t)}</textarea>
+    <p class="err" id="ts-err"></p>
+    <div class="actions"><button type="button" class="btn" id="ts-base">Ripristina il testo iniziale</button><div class="grow"></div><button type="button" class="btn primary" id="ts-save">Salva</button></div></div></div>`;
+  $("#ts-base").onclick = () => { $("#ts-t").value = INVITO_BASE; };
+  $("#ts-save").onclick = async () => { const x = await api.testo_set("invito_cdi", $("#ts-t").value); if (x.error) return $("#ts-err").textContent = x.error; toast("Testo salvato"); };
+}
+
 function viewCopia() {
   $("#view").innerHTML = `<div class="settings"><div class="card"><h2>Copia di sicurezza</h2>
     <p class="hint">Scarica un file zip con tutto: riunioni, verbali, attività, commenti, documenti e i loro PDF, «Da portare in CdI» e guida ai plessi. Le password non ci sono. Conservalo in un posto sicuro (per esempio una chiavetta o il tuo cloud personale).</p>
@@ -1452,6 +1544,7 @@ async function openActivity(a) {
       <div><span>${a.tipo === "attivita" ? "Entro il" : "Giorno"}</span><b class="${isLate(a) ? "out" : ""}">${a.giorno ? esc(longDate(a.giorno)) : "Senza data"}</b></div>
     </div>
     ${a.descrizione ? `<p style="white-space:pre-line;margin:0 0 6px">${esc(a.descrizione)}</p>` : ""}
+    ${a.tipo === "riunione" && rnStato(a) === "programma" ? `<button type="button" class="btn primary conv-btn" id="ad-inv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5z"/></svg>Invito per i genitori</button>` : ""}
     ${a.tipo === "riunione" && parseOdg(a.odg).conv ? `<button type="button" class="btn conv-btn" id="ad-conv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>Convocazione (PDF)</button>` : ""}
     ${a.tipo === "riunione" ? odgHtml(a) + pdfHtml(a) + `<div id="ad-varie"></div>` : ""}
     <p class="hint" style="margin:0">Creata da ${esc(memberName(a.creata_da))}${a.completata_il ? ` · fatta ${relDay(a.completata_il)}` : ""}</p>
@@ -1478,6 +1571,7 @@ async function openActivity(a) {
   if ($("#odg-wa")) $("#odg-wa").onclick = () => api.open_whatsapp(odgText(a));
   if ($("#odg-add-btn")) $("#odg-add-btn").onclick = () => openActivityForm(a);
   if ($("#vb-edit")) $("#vb-edit").onclick = () => openVerbale(a);
+  if ($("#ad-inv")) $("#ad-inv").onclick = () => openInvito(a);
   if ($("#ad-conv")) $("#ad-conv").onclick = async () => { const w = S.status.web ? window.open("", "_blank") : null;
     const r = await api.doc_link(parseOdg(a.odg).conv); if (r.error) { if (w) w.close(); return toast(r.error); } if (w) w.location.href = r.url; else if (!r.opened) window.open(r.url, "_blank"); };
   if (a.tipo === "riunione") api.varie().then(rv => { const box = $("#ad-varie"); if (!box || rv.error) return;

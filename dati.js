@@ -71,8 +71,9 @@
     if (f && typeof f === "object" && /^[0-9a-fA-F-]{36}\/[0-9a-fA-F-]{36}\.pdf$/.test(f.path || ""))
       pdf = { path: f.path, nome: clean(f.nome, 120) || "verbale.pdf", data: /^\d{4}-\d{2}-\d{2}$/.test(f.data || "") ? f.data : null, kb: Math.max(0, Math.min(30000, parseInt(f.kb, 10) || 0)) };
     const ann = v.annullata === true, conv = /^[0-9a-fA-F-]{36}$/.test(v.conv || "") ? v.conv : null;
-    if (!punti.length && !presenti.length && !pdf && !ann && !conv) return null;
-    const o = { punti, presenti }; if (pdf) o.pdf = pdf; if (ann) o.annullata = true; if (conv) o.conv = conv;
+    const numero = Number.isInteger(v.numero) && v.numero > 0 && v.numero < 1000 ? v.numero : null;
+    if (!punti.length && !presenti.length && !pdf && !ann && !conv && !numero) return null;
+    const o = { punti, presenti }; if (pdf) o.pdf = pdf; if (ann) o.annullata = true; if (conv) o.conv = conv; if (numero) o.numero = numero;
     return JSON.stringify(o);
   }
   const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "").slice(0, 10)) ? String(v).slice(0, 10) : null;
@@ -796,6 +797,20 @@
       if (Number.isInteger(ch.ordine)) o.ordine = Math.max(0, Math.min(10000, ch.ordine));
       if ("seduta" in ch) o.seduta = /^\d{4}-\d{2}-\d{2}$/.test(ch.seduta || "") ? ch.seduta : null;
       try { await update("varie", { id: "eq." + id }, o, await token()); } catch (e) { return net(e) || upd4(e); }
+      return { ok: true };
+    },
+    /* ---------- testi modificabili dall'amministratore (es. invito al CdI) ---------- */
+    async testo_get(k) {
+      if (!DB.session) return { error: "Non sei collegato" };
+      try { const r = await select("testi", { select: "testo", chiave: "eq." + k }, await token()); return { testo: r[0] ? r[0].testo : null }; }
+      catch (e) { return net(e) || upd4(e); }
+    },
+    async testo_set(k, testo) {
+      if (!isAdmin()) return { error: "Solo l'amministratore" };
+      if (!/^[a-z_]{2,40}$/.test(k || "")) return { error: "Testo non valido" };
+      testo = String(testo || "").slice(0, 4000); if (!testo.trim()) return { error: "Il testo è vuoto" };
+      try { await req("POST", "/rest/v1/testi?on_conflict=chiave", { body: [{ chiave: k, testo, aggiornato_il: nowIso() }], token: await token(), prefer: "resolution=merge-duplicates,return=minimal" }); }
+      catch (e) { return net(e) || upd4(e); }
       return { ok: true };
     },
     /* ---------- Composizione del Consiglio (la modifica solo l'amministratore) ---------- */

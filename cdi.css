@@ -517,3 +517,9 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 @media (max-width:820px){
   .scuola .top .ctitle .subtabs:not(:empty),.scuola .top .ctitle .subtabs2:not(:empty){width:calc(100vw - 32px)!important;max-width:none!important;box-sizing:border-box}
 }
+
+/* invito per i genitori */
+.inv-prev{white-space:pre-wrap;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;background:#E7F6E9;color:#1E2A26;border-radius:12px;padding:12px 14px;margin:6px 0 8px;max-height:46vh;overflow:auto;border:1px solid #CDE8D1}
+.inv-num{display:flex;flex-direction:row!important;align-items:center;gap:10px}.inv-num span{flex:1}.inv-num input{width:90px}.inv-num b{min-width:60px;font-size:18px;color:var(--accent)}
+.ts-area{width:100%;box-sizing:border-box;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif}
+.inv-acts{flex-wrap:wrap}
