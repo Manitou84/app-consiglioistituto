@@ -304,7 +304,7 @@ function greeting() {
   const h = new Date().getHours(), n = ((S.status && S.status.nome) || "").split(" ")[0];
   return (h < 13 ? "Buongiorno" : h < 18 ? "Buon pomeriggio" : "Buonasera") + (n ? ", " + n : "");
 }
-function goView(v) { S.view = v; S.lastTab = S.lastTab || {}; S.lastTab[sectionOf(v).id] = v; pageEnter(); renderView(); const m = $("#cmain"); if (m) m.scrollTop = 0; }
+function goView(v) { S.view = v; S.lastTab = S.lastTab || {}; S.lastTab[sectionOf(v).id] = v; pageEnter(); renderView(); for (const m of [$("#cmain"), $(".main"), $("#view")]) if (m) m.scrollTop = 0; }
 
 function bindShell() {
   $("#ideabtn").onclick = () => isAdmin() ? goView("idee") : openIdeas();
@@ -1925,7 +1925,10 @@ function openMemberDetail(m) {
   $("#md-save").onclick = async () => { const r = await api.admin_rename(m.id, $("#md-n").value); if (r.error) return toast(r.error); closeModal(); toast("Nome aggiornato"); await refresh(); };
 }
 
-function pageEnter() { }
+function pageEnter() {   // piccola dissolvenza quando si cambia pagina
+  const v = $("#view"); if (!v || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  v.classList.remove("enter"); void v.offsetWidth; v.classList.add("enter");
+}
 
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") closeModal();
