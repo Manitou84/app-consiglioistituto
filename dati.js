@@ -70,9 +70,9 @@
     const f = v.pdf; let pdf = null;
     if (f && typeof f === "object" && /^[0-9a-fA-F-]{36}\/[0-9a-fA-F-]{36}\.pdf$/.test(f.path || ""))
       pdf = { path: f.path, nome: clean(f.nome, 120) || "verbale.pdf", data: /^\d{4}-\d{2}-\d{2}$/.test(f.data || "") ? f.data : null, kb: Math.max(0, Math.min(30000, parseInt(f.kb, 10) || 0)) };
-    const ann = v.annullata === true;
-    if (!punti.length && !presenti.length && !pdf && !ann) return null;
-    const o = { punti, presenti }; if (pdf) o.pdf = pdf; if (ann) o.annullata = true;
+    const ann = v.annullata === true, conv = /^[0-9a-fA-F-]{36}$/.test(v.conv || "") ? v.conv : null;
+    if (!punti.length && !presenti.length && !pdf && !ann && !conv) return null;
+    const o = { punti, presenti }; if (pdf) o.pdf = pdf; if (ann) o.annullata = true; if (conv) o.conv = conv;
     return JSON.stringify(o);
   }
   const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "").slice(0, 10)) ? String(v).slice(0, 10) : null;

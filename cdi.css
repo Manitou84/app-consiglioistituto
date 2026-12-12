@@ -486,3 +486,34 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
   #toast{bottom:calc(90px + env(safe-area-inset-bottom) * .5)!important}
   .scuola .content{padding-bottom:calc(100px + env(safe-area-inset-bottom) * .5)!important}
 }
+
+/* ==========================================================================
+   Rifiniture telefono (12 dic): pillole a tutta larghezza, niente selettore stanze, barra più bassa
+   ========================================================================== */
+@media (max-width:820px){
+  /* pillole: tutta la riga, voci in parti uguali, testo che può andare su due righe */
+  .scuola .top .subtabs:not(:empty){display:flex!important;width:100%;overflow:visible!important;flex-wrap:nowrap;gap:3px;padding:3px}
+  .scuola .top .subtabs button{flex:1 1 0!important;min-width:0;white-space:normal!important;line-height:1.15;padding:7px 4px!important;font-size:13px;text-align:center}
+  .scuola .top .subtabs2:not(:empty){display:flex!important;width:100%;overflow:visible!important;flex-wrap:nowrap;gap:5px}
+  .scuola .top .subtabs2 button{flex:1 1 0!important;min-width:0;white-space:normal!important;line-height:1.15;padding:5px 4px!important;font-size:12px;text-align:center}
+  /* niente selettore delle stanze: al suo posto, solo se c'è un filtro, un'etichetta con la ×  */
+  .room-m{display:none!important}
+  .roomchip:not([hidden]){display:inline-flex!important;align-items:center;gap:6px;background:rgba(255,255,255,.16);color:#fff;border-radius:999px;padding:3px 4px 3px 10px;font-size:13px;font-weight:700}
+  .roomchip button{border:0;background:rgba(255,255,255,.25);color:#fff;border-radius:50%;width:22px;height:22px;font-size:15px;line-height:1;cursor:pointer}
+  /* barra a pillola: circa 3 mm più in basso */
+  .rside{bottom:max(3px,calc(env(safe-area-inset-bottom) * .5 - 14px))!important}
+  .fab{bottom:max(72px,calc(70px + env(safe-area-inset-bottom) * .5))!important}
+  #toast{bottom:max(78px,calc(76px + env(safe-area-inset-bottom) * .5))!important}
+  .scuola .content{padding-bottom:calc(88px + env(safe-area-inset-bottom) * .5)!important}
+  /* tabelle larghe (utenti): scorrono dentro la scheda */
+  table.users{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+}
+.conv-btn{display:inline-flex;align-items:center;gap:8px;margin:0 0 10px}.conv-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (max-width:820px){
+  /* le pillole partono dal bordo sinistro dell'intestazione (sotto il logo), non accanto al titolo */
+  .scuola .top .ctitle .subtabs:not(:empty),.scuola .top .ctitle .subtabs2:not(:empty){margin-left:-48px!important;width:calc(100% + 48px)!important}
+  .scuola .top .ctitle .subtabs:not(:empty){margin-top:12px!important}
+}
+@media (max-width:820px){
+  .scuola .top .ctitle .subtabs:not(:empty),.scuola .top .ctitle .subtabs2:not(:empty){width:calc(100vw - 32px)!important;max-width:none!important;box-sizing:border-box}
+}

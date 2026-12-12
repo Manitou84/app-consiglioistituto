@@ -361,16 +361,16 @@ const HELP = {
     <ol><li><b>Scadute, questa settimana, prossime</b>: le attività e i follow-up assegnati a te, in ordine di data. Il colore indica la stanza.</li>
       <li>Spunta il quadratino per segnare un follow-up come fatto; tocca la riga per aprire l'attività con i commenti.</li>
       <li><b>Prossime riunioni</b>: gli incontri in calendario nelle tue stanze.</li></ol>` },
-  calendario: { t: "Calendario", h: `<p>Il mese della stanza scelta nel menu a destra (o di tutte le tue stanze).</p>
+  calendario: { t: "Calendario", h: `<p>Il mese di tutte le stanze (o di quella scelta).</p>
     <ol><li>Tocca un giorno vuoto per aggiungere un'attività, una riunione o una scadenza in quella data.</li>
       <li>Tocca una voce per aprirla. Le voci barrate sono fatte.</li>
       <li>Con le frecce cambi mese; doppio clic sul nome del mese torna a oggi. «Elenco» mostra le prossime settimane una dopo l’altra.</li></ol>` },
-  agenda: { t: "Elenco", h: `<p>Le prossime 8 settimane in elenco, giorno per giorno, per la stanza scelta nel menu a destra.</p>` },
+  agenda: { t: "Elenco", h: `<p>Le prossime 8 settimane in elenco, giorno per giorno.</p>` },
   attivita: { t: "Attività", h: `<p>Tutte le attività della stanza scelta: chi se ne occupa, entro quando, quanti follow-up sono fatti, quanti commenti.</p>
     <ol><li><b>+ Nuova attività</b>: titolo, stanza, tipo (attività, riunione, scadenza), giorno e responsabile.</li>
       <li>Nella finestra dell'attività cambi lo stato, aggiungi follow-up (piccoli passi, ognuno con chi e quando) e scrivi commenti.</li>
       <li>L'attività la può eliminare solo chi l'ha creata o l'amministratore.</li></ol>` },
-  riepilogo: { t: "Riepilogo", h: `<p>A che punto siamo nella stanza scelta nel menu a destra: cosa è fatto, in corso, da fare e in ritardo, l'avanzamento di ciascuno e le prossime scadenze.</p>
+  riepilogo: { t: "Riepilogo", h: `<p>A che punto siamo nella stanza scelta (o in tutte): cosa è fatto, in corso, da fare e in ritardo, l'avanzamento di ciascuno e le prossime scadenze.</p>
     <p class="hint">Conta il lavoro di tutte le stanze: tutti vedono tutto, così il gruppo resta allineato.</p>` },
   documenti: { t: "Documenti", h: `<p>L’archivio dei PDF del Consiglio, ordinati per anno e mese.</p>
     <ol><li><b>Carica PDF</b> (solo amministratore): scegli uno o più file; l’app legge il testo e propone titolo, tipo, data, protocollo e tag. Controlla e salva.</li>
@@ -480,7 +480,7 @@ function renderView() {
   $$("[data-sbadge]").forEach(b => { const v = b.dataset.sbadge === "home" ? n : 0; b.textContent = v || ""; b.hidden = !v; });
   $("#m-label").textContent = monthName(S.month);
   $("#helpbtn").hidden = !HELP[S.view];
-  if ($("#fab")) $("#fab").hidden = !(openRooms().length && ["home", "calendario", "agenda", "attivita"].includes(S.view));
+  if ($("#fab")) $("#fab").hidden = !(writeRooms().length && (TEL ? ["calendario", "agenda", "attivita"] : ["home", "calendario", "agenda", "attivita"]).includes(S.view));
   renderStatus();
   ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRuoli, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida, consiglio: viewConsiglio })[S.view]();
 }
@@ -488,11 +488,12 @@ function renderView() {
 /* ==========================================================================
    Le mie attività
    ========================================================================== */
+const miaStanza = id => { const r = roomById(id); return !!(r && (r.mia || r.generale)); };
 function myItems() {
   const d = S.data, mine = [];
   d.activities.filter(a => a.assegnata_a === me() && a.stato !== "fatto" && a.tipo !== "riunione")
-    .forEach(a => mine.push({ kind: "a", id: a.id, act: a, title: a.titolo, day: a.giorno, room: a.stanza_id, sub: a.stato === "in_corso" ? "In corso" : TIPO_LABEL[a.tipo] }));
-  d.followups.filter(f => f.assegnato_a === me() && !f.fatto).forEach(f => { const a = d.activities.find(x => x.id === f.attivita_id); if (!a) return;
+    .filter(a => miaStanza(a.stanza_id)).forEach(a => mine.push({ kind: "a", id: a.id, act: a, title: a.titolo, day: a.giorno, room: a.stanza_id, sub: a.stato === "in_corso" ? "In corso" : TIPO_LABEL[a.tipo] }));
+  d.followups.filter(f => f.assegnato_a === me() && !f.fatto && miaStanza(f.stanza_id)).forEach(f => { const a = d.activities.find(x => x.id === f.attivita_id); if (!a) return;
     mine.push({ kind: "f", id: f.id, act: a, title: f.testo, day: f.scadenza, room: f.stanza_id, sub: "Follow-up di «" + a.titolo + "»" }); });
   return mine.sort((x, y) => (x.day || "9999").localeCompare(y.day || "9999"));
 }
@@ -514,7 +515,7 @@ function viewHome() {
   const d = S.data, t = today(), t7 = addDays(t, 7);
   const items = myItems();
   const late = items.filter(x => x.day && x.day < t), week = items.filter(x => x.day && x.day >= t && x.day <= t7), later = items.filter(x => !x.day || x.day > t7);
-  const meetings = d.activities.filter(a => a.tipo === "riunione" && a.giorno && a.giorno >= t).slice(0, 5);
+  const meetings = d.activities.filter(a => a.tipo === "riunione" && a.giorno && a.giorno >= t && miaStanza(a.stanza_id) && rnStato(a) === "programma").slice(0, 5);
   const doneMine = d.activities.filter(a => a.assegnata_a === me() && a.stato === "fatto" && a.completata_il).sort((a, b) => b.completata_il.localeCompare(a.completata_il)).slice(0, 4);
   const next = meetings[0];
   const grp = (title, xs, cls) => xs.length ? `<div class="my-grp ${cls || ""}">${title} · ${xs.length}</div>${xs.map(myRow).join("")}` : "";
@@ -564,7 +565,7 @@ function viewCalendario() {
   }
   $("#view").innerHTML = `<div class="cal"><div class="cal-h">${GG.map(g => `<div>${g}</div>`).join("")}</div><div class="cal-g">${cells}</div></div>
     <div class="cal-leg"><span><i class="t-riunione"></i>Riunione</span><span><i class="t-scadenza"></i>Scadenza</span><span><i class="t-attivita"></i>Attività</span><span><i class="done"></i>Fatta</span></div>
-    <p class="hint" style="margin-top:8px">Tocca un giorno per aggiungere un'attività in quella data. ${S.room ? "" : "Stai vedendo tutte le tue stanze: scegline una nel menu a destra per filtrare."}</p>`;
+    <p class="hint" style="margin-top:8px">Tocca un giorno per aggiungere un'attività in quella data. ${S.room ? "" : TEL ? "Stai vedendo tutte le stanze." : "Stai vedendo tutte le stanze: scegline una nel menu a destra per filtrare."}</p>`;
   $$("[data-ev]").forEach(b => b.onclick = e => { if (window.matchMedia("(max-width: 820px)").matches) return; e.stopPropagation(); const a = S.data.activities.find(x => x.id === b.dataset.ev); if (a) openActivity(a); });
   const narrow = window.matchMedia("(max-width: 820px)").matches;
   $$("[data-day]").forEach(c => c.onclick = () => {
@@ -704,7 +705,7 @@ function openActivityForm(a, preset) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const r = await api.save_activity({ id: a && a.id, tipo, stato, titolo: $("#a-tit").value, stanza_id: $("#a-room").value,
       assegnata_a: tipo === "riunione" ? null : $("#a-who").value, giorno: $("#a-day").value, ora: $("#a-ora").value, descrizione: $("#a-desc").value,
-      odg: tipo === "riunione" ? { punti: readOdg().filter(p => p.t.trim()), presenti, pdf: pdfVb, annullata: parseOdg(x.odg).annullata } : null });
+      odg: tipo === "riunione" ? { punti: readOdg().filter(p => p.t.trim()), presenti, pdf: pdfVb, annullata: parseOdg(x.odg).annullata, conv: parseOdg(x.odg).conv } : null });
     if (r.error) return $("#a-err").textContent = r.error;
     toast("Salvato"); await refresh();
     const saved = S.data.activities.find(z => z.id === r.id); if (saved) openActivity(saved); else closeModal();
@@ -722,7 +723,7 @@ function parseOdg(v) {
   let x; try { x = typeof v === "string" ? JSON.parse(v) : v; } catch (e) { x = null; }
   if (Array.isArray(x)) x = { punti: x };
   x = x && typeof x === "object" ? x : {};
-  return { punti: (Array.isArray(x.punti) ? x.punti : []).filter(p => p && p.t), presenti: Array.isArray(x.presenti) ? x.presenti : [], pdf: x.pdf && x.pdf.path ? x.pdf : null, annullata: x.annullata === true };
+  return { punti: (Array.isArray(x.punti) ? x.punti : []).filter(p => p && p.t), presenti: Array.isArray(x.presenti) ? x.presenti : [], pdf: x.pdf && x.pdf.path ? x.pdf : null, annullata: x.annullata === true, conv: x.conv || null };
 }
 // stato di una riunione: deciso a mano (svolta/annullata) oppure dalla data
 const rnStato = a => parseOdg(a.odg).annullata ? "annullata" : a.stato === "fatto" || (a.giorno || "9999") < today() ? "svolta" : "programma";
@@ -768,7 +769,7 @@ function openVerbale(a) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const punti = o.punti.map((x, i) => ({ ...x, d: $(`.vb-d[data-i="${i}"]`).value }));
     const presenti = $$(".vb-chip input:checked").map(c => c.value);
-    const r = await api.save_minutes(a.id, { punti, presenti, pdf: o.pdf, annullata: o.annullata }); if (r.error) return $("#vb-err").textContent = r.error;
+    const r = await api.save_minutes(a.id, { punti, presenti, pdf: o.pdf, annullata: o.annullata, conv: o.conv }); if (r.error) return $("#vb-err").textContent = r.error;
     toast("Verbale salvato"); await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n); else closeModal(); };
 }
 
@@ -837,11 +838,11 @@ async function importConvocazione() {
     if (r.error) return toast(r.error);
     const c = parseConvocazione(r.text);
     if (!c.sedute.length) return toast("Non ho trovato l'ordine del giorno nel PDF: inserisci la riunione a mano");
-    previewConvocazione(c);
+    previewConvocazione(c, { b64, testo: r.text, nome: f.name });
   };
   inp.click();
 }
-function previewConvocazione(c) {
+function previewConvocazione(c, file) {
   const gen = (S.data.rooms || []).find(r => r.generale) || (S.data.rooms || [])[0];
   const rooms = (S.data.rooms || []).filter(r => !r.archiviata);
   const dup = s => S.data.activities.find(a => a.tipo === "riunione" && a.giorno === c.giorno && (a.ora || "") === s.ora);
@@ -864,12 +865,22 @@ function previewConvocazione(c) {
   $("#mform").onsubmit = async e => { e.preventDefault();
     const todo = $$(".cv-s").filter(el => $(".cv-ok", el).checked);
     if (!todo.length) return $("#cv-err").textContent = "Seleziona almeno una riunione";
+    let convId = null, convNota = "";
+    if (file) {   // la convocazione finisce anche in Documenti (una volta sola)
+      const ex = await api.docs(""), lista = ex.docs || [];
+      const meta = analizzaDocumento(file.testo, file.nome, []); meta.tipo = "Convocazione";
+      const dup = lista.find(d => meta.prot && d.prot === meta.prot) || lista.find(d => d.tipo === "Convocazione" && d.data_doc === meta.data_doc);
+      if (dup) { convId = dup.id; convNota = " · convocazione già in archivio"; }
+      else { const gen = (writeRooms().find(r => r.generale) || writeRooms()[0] || {}).id;
+        const up = await api.doc_upload(file.b64, { ...meta, stanza_id: gen, testo: file.testo, nome_file: file.nome });
+        if (up.error) convNota = " · PDF non archiviato: " + up.error; else { convId = up.id; convNota = " · convocazione salvata in Documenti"; DOCS.list = null; } }
+    }
     const fatte = [];
     for (const el of todo) {
       const punti = $(".cv-p", el).value.split("\n").map(t => t.trim()).filter(Boolean).slice(0, 30).map(t => ({ t: t.slice(0, 200), chi: null, min: 0 }));
       const giorno = $(".cv-g", el).value;
       const r = await api.save_activity({ tipo: "riunione", stato: "da_fare", titolo: $(".cv-t", el).value, stanza_id: $(".cv-r", el).value,
-        giorno, ora: $(".cv-o", el).value, descrizione: $(".cv-d", el).value, assegnata_a: null, odg: { punti, presenti: [] } });
+        giorno, ora: $(".cv-o", el).value, descrizione: $(".cv-d", el).value, assegnata_a: null, odg: { punti, presenti: [], conv: convId } });
       if (r.error) return $("#cv-err").textContent = r.error;
       fatte.push({ id: r.id, giorno, varie: punti.some(p => /varie/i.test(p.t)) });
     }
@@ -877,7 +888,7 @@ function previewConvocazione(c) {
     const dest = fatte.filter(f => f.varie).pop() || fatte[fatte.length - 1];
     let agganciate = false;
     if (dest && dest.id) { const rv = await api.varie_collega(dest.id, dest.giorno); agganciate = !rv.error; }
-    closeModal(); toast((todo.length > 1 ? `${todo.length} riunioni create` : "Riunione creata") + (agganciate ? " · Varie ed eventuali collegate" : "")); VARIE = null;
+    closeModal(); toast((todo.length > 1 ? `${todo.length} riunioni create` : "Riunione creata") + (agganciate ? " · Da portare in CdI collegato" : "") + convNota); VARIE = null;
     await refresh(); if (S.view === "riunioni") viewRiunioni();
   };
 }
@@ -1135,7 +1146,7 @@ async function viewVarie(reload = true) {
     <div class="card vr-intro"><div><h2 style="margin:0 0 4px">${st.prossima ? `Per il Consiglio di ${esc(quando)}` : "Per il prossimo Consiglio d’Istituto"}</h2>
       <p class="hint" style="margin:0">${st.prossima ? "L’elenco è collegato a questa seduta dalla convocazione. Quello che aggiungi da qui in avanti va nella stessa seduta." : "Gli argomenti che vogliamo portare alle «Varie ed eventuali» del prossimo Consiglio d’Istituto. Tutti possono aggiungere, correggere e riordinare; quando arriva la convocazione l’elenco si collega da solo alla seduta."}</p></div>
       <div class="vr-btns">${st.riu ? `<button type="button" class="btn" id="vr-riu">Apri la riunione</button>` : ""}<button type="button" class="btn" id="vr-pdf">Esporta PDF</button></div></div>
-    <form class="card vr-add" id="vr-add" autocomplete="off"><input type="text" id="vr-q" maxlength="200" placeholder="Scrivi un argomento e premi Invio" aria-label="Nuovo argomento">
+    <form class="card vr-add" id="vr-add" autocomplete="off"><input type="text" id="vr-q" maxlength="200" placeholder="Nuovo argomento…" aria-label="Nuovo argomento">
       <button class="btn primary">Aggiungi</button></form>
     <div class="card">${st.aperte.map((v, i) => `<div class="vr"><div class="vr-n">${i + 1}</div>
       <div class="vr-b"><b>${esc(v.titolo)}</b>${v.testo ? `<p>${esc(v.testo)}</p>` : ""}<span class="vr-m">${autore(v.proposto_da)}<span>${relDay((v.creato_il || today()).slice(0, 10))}</span></span></div>
@@ -1323,7 +1334,7 @@ function viewGuida() {
   const item = ([q, a]) => `<details class="gd"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`;
   $("#view").innerHTML = `<div class="guida-pg">
     <div class="card gd-top"><div><h2 style="margin:0 0 4px">Come si usa l’app</h2><p class="hint" style="margin:0">Tocca una domanda per vedere la risposta. In ogni pagina c’è anche il tasto «Aiuto».</p></div>
-      <button type="button" class="btn" id="gd-tour">Rivedi la guida in 6 passi</button></div>
+      <button type="button" class="btn" id="gd-tour">Rivedi la guida iniziale</button></div>
     <div class="card">${voci.map(item).join("")}</div>
     ${isAdmin() ? `<div class="card" style="margin-top:16px"><h2>Solo per l’amministratore</h2>${admin.map(item).join("")}</div>` : ""}</div>`;
   $("#gd-tour").onclick = () => showGuide();
@@ -1441,6 +1452,7 @@ async function openActivity(a) {
       <div><span>${a.tipo === "attivita" ? "Entro il" : "Giorno"}</span><b class="${isLate(a) ? "out" : ""}">${a.giorno ? esc(longDate(a.giorno)) : "Senza data"}</b></div>
     </div>
     ${a.descrizione ? `<p style="white-space:pre-line;margin:0 0 6px">${esc(a.descrizione)}</p>` : ""}
+    ${a.tipo === "riunione" && parseOdg(a.odg).conv ? `<button type="button" class="btn conv-btn" id="ad-conv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>Convocazione (PDF)</button>` : ""}
     ${a.tipo === "riunione" ? odgHtml(a) + pdfHtml(a) + `<div id="ad-varie"></div>` : ""}
     <p class="hint" style="margin:0">Creata da ${esc(memberName(a.creata_da))}${a.completata_il ? ` · fatta ${relDay(a.completata_il)}` : ""}</p>
 
@@ -1466,6 +1478,8 @@ async function openActivity(a) {
   if ($("#odg-wa")) $("#odg-wa").onclick = () => api.open_whatsapp(odgText(a));
   if ($("#odg-add-btn")) $("#odg-add-btn").onclick = () => openActivityForm(a);
   if ($("#vb-edit")) $("#vb-edit").onclick = () => openVerbale(a);
+  if ($("#ad-conv")) $("#ad-conv").onclick = async () => { const w = S.status.web ? window.open("", "_blank") : null;
+    const r = await api.doc_link(parseOdg(a.odg).conv); if (r.error) { if (w) w.close(); return toast(r.error); } if (w) w.location.href = r.url; else if (!r.opened) window.open(r.url, "_blank"); };
   if (a.tipo === "riunione") api.varie().then(rv => { const box = $("#ad-varie"); if (!box || rv.error) return;
     const l = (rv.varie || []).filter(v => v.riunione_id === a.id).sort((x, y) => x.ordine - y.ordine); if (!l.length) return;
     box.innerHTML = `<div class="ad-sec">Varie ed eventuali · ${l.length}</div><ol class="vr-list">${l.map(v => `<li><b>${esc(v.titolo)}</b> ${autore(v.proposto_da)}</li>`).join("")}</ol>
@@ -1516,7 +1530,7 @@ function viewRiepilogo() {
   const nextA = acts.filter(a => a.stato !== "fatto" && a.giorno && a.giorno >= t).slice(0, 6);
   const recent = done.filter(a => a.completata_il).sort((a, b) => b.completata_il.localeCompare(a.completata_il)).slice(0, 6);
   $("#view").innerHTML = `
-    ${r ? `<p class="muted" style="margin:-6px 0 14px">${esc(r.nome)}${r.descrizione ? " · " + esc(r.descrizione) : ""} · ${r.membri.length} ${r.membri.length === 1 ? "membro" : "membri"}</p>` : `<p class="muted" style="margin:-6px 0 14px">Tutte le tue stanze. Scegline una nel menu a destra per vedere solo quella.</p>`}
+    ${r ? `<p class="muted" style="margin:-6px 0 14px">${esc(r.nome)}${r.descrizione ? " · " + esc(r.descrizione) : ""} · ${r.membri.length} ${r.membri.length === 1 ? "membro" : "membri"}</p>` : `<p class="muted" style="margin:-6px 0 14px">Tutte le stanze. ${TEL ? "Per vederne una sola: Gruppo › Stanze › «Apri»." : "Scegline una nel menu a destra per vedere solo quella."}</p>`}
     ${isAdmin() ? `<button type="button" class="anno-btn" id="anno-btn"><span class="anno-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg></span>
       <span><b>Cosa abbiamo fatto quest’anno</b><small>I momenti salienti da settembre a giugno, da rivedere o stampare</small></span><span class="anno-go" aria-hidden="true">›</span></button>` : ""}
     <section class="hn-kpis">
@@ -1548,7 +1562,7 @@ function viewStanze() {
   const list = rooms().filter(r => !r.archiviata || S.showArch);
   const nArch = rooms().filter(r => r.archiviata).length;
   $("#view").innerHTML = `
-    <div class="toolbar2"><span class="muted">${isAdmin() ? "Come amministratore vedi tutte le stanze." : "Le stanze di cui fai parte."}</span><div class="grow"></div>
+    <div class="toolbar2"><span class="muted">${isAdmin() ? "Tutti vedono tutte le stanze; scrive solo chi ne fa parte. Tu, come amministratore, puoi crearle e decidere chi ne fa parte." : "Le stanze di cui fai parte."}</span><div class="grow"></div>
       ${nArch ? `<button class="btn link" id="r-arch">${S.showArch ? "Nascondi archiviate" : `Mostra archiviate (${nArch})`}</button>` : ""}
       ${isAdmin() ? `<button class="btn primary" id="r-new">+ Nuova stanza</button>` : ""}</div>
     <div class="rooms">${list.map(r => { const acts = S.data.activities.filter(a => a.stanza_id === r.id && a.tipo !== "riunione");
