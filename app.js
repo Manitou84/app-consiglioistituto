@@ -43,7 +43,7 @@ const SEC_ICONS = {
 };
 const SECTIONS = [
   { id: "home", label: "Le mie attività", short: "Mie", icon: "home", tabs: [["home", "Le mie attività"]] },
-  { id: "calendario", label: "Calendario", short: "Calendario", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Agenda"], ["riunioni", "Riunioni"], ["varie", "Varie"], ["documenti", "Documenti"]] },
+  { id: "calendario", label: "Agenda", short: "Agenda", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Elenco"], ["riunioni", "Riunioni"], ["varie", "Varie"], ["documenti", "Documenti"]] },
   { id: "attivita", label: "Attività", short: "Attività", icon: "attivita", tabs: [["attivita", "Attività"]] },
   { id: "riepilogo", label: "Riepilogo", short: "Riepilogo", icon: "riepilogo", tabs: [["riepilogo", "Riepilogo"]] },
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
@@ -343,8 +343,8 @@ const HELP = {
   calendario: { t: "Calendario", h: `<p>Il mese della stanza scelta nel menu a destra (o di tutte le tue stanze).</p>
     <ol><li>Tocca un giorno vuoto per aggiungere un'attività, una riunione o una scadenza in quella data.</li>
       <li>Tocca una voce per aprirla. Le voci barrate sono fatte.</li>
-      <li>Con le frecce cambi mese; doppio clic sul nome del mese torna a oggi. «Agenda» mostra le prossime settimane in elenco.</li></ol>` },
-  agenda: { t: "Agenda", h: `<p>Le prossime 8 settimane in elenco, giorno per giorno, per la stanza scelta nel menu a destra.</p>` },
+      <li>Con le frecce cambi mese; doppio clic sul nome del mese torna a oggi. «Elenco» mostra le prossime settimane una dopo l’altra.</li></ol>` },
+  agenda: { t: "Elenco", h: `<p>Le prossime 8 settimane in elenco, giorno per giorno, per la stanza scelta nel menu a destra.</p>` },
   attivita: { t: "Attività", h: `<p>Tutte le attività della stanza scelta: chi se ne occupa, entro quando, quanti follow-up sono fatti, quanti commenti.</p>
     <ol><li><b>+ Nuova attività</b>: titolo, stanza, tipo (attività, riunione, scadenza), giorno e responsabile.</li>
       <li>Nella finestra dell'attività cambi lo stato, aggiungi follow-up (piccoli passi, ognuno con chi e quando) e scrivi commenti.</li>
@@ -1563,13 +1563,13 @@ async function bioCard() {
 const TEL = !!window.WEBAPI;
 const GUIDE = [
   { t: "Benvenuto!", d: "Questa è l’app del gruppo di lavoro del Consiglio d’Istituto. In 6 passi ti mostriamo come funziona: ci vuole un minuto.", i: "logo" },
-  { t: "Il menu", d: TEL ? "In basso trovi tutto: «Mie» (quello che è assegnato a te), Calendario, Documenti, Lavori e «Altro» per profilo e impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Agenda · Riunioni."
-      : "Il menu è a destra: Le mie attività, Calendario, Attività, Riepilogo, Stanze e Impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Agenda · Riunioni.", i: "home" },
+  { t: "Il menu", d: TEL ? "In basso trovi tutto: «Mie» (quello che è assegnato a te), Agenda, Documenti, Lavori e «Altro» per profilo e impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni."
+      : "Il menu è a destra: Le mie attività, Agenda, Attività, Riepilogo, Stanze e Impostazioni. Sotto il titolo di ogni sezione ci sono le sue schede, per esempio Mese · Elenco · Riunioni.", i: "home" },
   { t: "Le stanze", d: TEL ? "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Con il pulsante giallo in alto scegli quale stanza guardare."
       : "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Scegli nel menu a destra quale stanza guardare.", i: "stanze" },
-  { t: "Riunioni", d: "In Calendario › Riunioni trovi le prossime riunioni con l’ordine del giorno e l’archivio di quelle passate, con decisioni e verbale. Puoi vederle anche come linea del tempo.", i: "calendario" },
+  { t: "Riunioni", d: "In Agenda › Riunioni trovi le prossime riunioni con l’ordine del giorno e l’archivio di quelle passate, con decisioni e verbale. Puoi vederle anche come linea del tempo.", i: "calendario" },
   { t: "Attività e follow-up", d: "Con «+ Nuova attività» crei un compito, gli dai una data e lo assegni a qualcuno. Aprilo per commentare o aggiungere i follow-up, i piccoli passi. Quello che tocca a te lo trovi sempre in «" + (TEL ? "Mie" : "Le mie attività") + "».", i: "attivita" },
-  { t: "Documenti e Varie", d: "In Documenti c’è l’archivio dei PDF del consiglio, ordinato per mese. In Calendario › Varie proponi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
+  { t: "Documenti e Varie", d: "In Documenti c’è l’archivio dei PDF del consiglio, ordinato per mese. In Agenda › Varie proponi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
 ];
 async function welcome() {
   const u = S.status.utente || "";
