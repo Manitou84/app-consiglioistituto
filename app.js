@@ -1710,7 +1710,7 @@ const GUIDE = [
   { t: "Documenti", d: "L’archivio dei PDF del Consiglio, ordinato per mese: convocazioni, verbali, delibere, circolari. Cerca una parola (anche dentro i PDF), tocca un tag o passa alla linea del tempo.", i: "documenti", hl: 2 },
   { t: "Gruppo", d: "Il lavoro di tutti: le attività, il riepilogo di cosa è fatto e cosa manca, le stanze tematiche. Tutti possono vedere tutte le stanze, per stare allineati con i lavori; ma dentro una stanza scrive solo chi ne fa parte (nella «Generale» scrivono tutti).", i: "attivita", hl: 3 },
   { t: "Menu", d: "Impostazioni: account e password, accesso rapido con " + (TEL ? "Face ID o impronta" : "Touch ID") + " (così non devi riscrivere la password) e i colori dell’app, perché anche l’occhio vuole la sua parte. Poi Info CdI (chi fa parte del Consiglio, ruoli, referenti dei plessi) e la Guida.", i: "impostazioni", hl: 4 },
-  { t: "Il cassetto delle idee", d: "Qualcosa non funziona? Ti manca una funzione? Tocca la lampadina in alto a destra e scrivilo: arriva direttamente all’amministratore. Ogni segnalazione aiuta a migliorare l’app per tutti.", i: "idea" },
+  { t: "Il cassetto delle idee", d: "Qualcosa non funziona? Ti manca una funzione? Tocca la lampadina in alto a destra e scrivilo: arriva direttamente all’amministratore. Ogni segnalazione aiuta a migliorare l’app per tutti: non esitare, anche le idee più piccole sono benvenute!", i: "idea" },
   { t: "Se hai bisogno", d: "In ogni pagina il tasto «Aiuto» spiega cosa fare lì. Questa guida la ritrovi quando vuoi in Menu › Guida. Buon lavoro!", i: "logo" },
 ];
 const GUIDA_KEY = "guida2:";   // guida nuova (dicembre 2026): la vedono una volta anche gli utenti già attivi
