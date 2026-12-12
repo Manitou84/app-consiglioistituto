@@ -43,7 +43,7 @@ const SEC_ICONS = {
 };
 const SECTIONS = [
   { id: "home", label: "Le mie attività", short: "Mie", icon: "home", tabs: [["home", "Le mie attività"]] },
-  { id: "calendario", label: "Agenda", short: "Agenda", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Elenco"], ["riunioni", "Riunioni"], ["varie", "Varie"], ["documenti", "Documenti"]] },
+  { id: "calendario", label: "Agenda", short: "Agenda", icon: "calendario", tabs: [["calendario", "Mese"], ["agenda", "Elenco"], ["riunioni", "Riunioni"], ["varie", "Da portare in CdI"], ["documenti", "Documenti"]] },
   { id: "attivita", label: "Attività", short: "Attività", icon: "attivita", tabs: [["attivita", "Attività"]] },
   { id: "riepilogo", label: "Riepilogo", short: "Riepilogo", icon: "riepilogo", tabs: [["riepilogo", "Riepilogo"]] },
   { id: "stanze", label: "Stanze", short: "Stanze", icon: "stanze", tabs: [["stanze", "Stanze"]] },
@@ -355,7 +355,7 @@ const HELP = {
     <ol><li><b>Carica PDF</b> (solo amministratore): scegli uno o più file; l’app legge il testo e propone titolo, tipo, data, protocollo e tag. Controlla e salva.</li>
       <li>Cerca una parola (anche dentro il testo dei PDF) o tocca un tag per filtrare.</li>
       <li>Tocca un documento per aprirlo. I documenti li carica, corregge ed elimina solo l’amministratore, così non ci sono doppioni.</li></ol>` },
-  varie: { t: "Varie ed eventuali", h: `<p>Il canovaccio degli argomenti da portare al prossimo Consiglio d’Istituto.</p>
+  varie: { t: "Da portare in CdI", h: `<p>Il canovaccio degli argomenti da portare al prossimo Consiglio d’Istituto.</p>
     <ol><li>È un blocco appunti comune: tutti possono aggiungere un argomento, correggerlo, riordinarlo o toglierlo.</li>
       <li>Quando l’amministratore carica la convocazione, l’elenco si collega da solo a quella seduta (lo vedi anche dentro la riunione).</li>
       <li><b>Esporta PDF</b>: un foglio da stampare con gli argomenti e lo spazio per gli appunti della seduta.</li>
@@ -475,6 +475,7 @@ function bindMyRows(after) {
 }
 
 function viewHome() {
+  setTimeout(riquadroCdi, 0);
   const d = S.data, t = today(), t7 = addDays(t, 7);
   const items = myItems();
   const late = items.filter(x => x.day && x.day < t), week = items.filter(x => x.day && x.day >= t && x.day <= t7), later = items.filter(x => !x.day || x.day > t7);
@@ -490,6 +491,7 @@ function viewHome() {
       <button class="card" data-go="agenda"><span class="lbl">Prossima riunione</span><span class="big" style="font-size:22px">${next ? esc(relDay(next.giorno)) : "—"}</span><span class="note">${next ? esc(next.titolo) + (next.ora ? " · " + esc(next.ora) : "") : "nessuna in calendario"}</span></button>
       <button class="card" data-go="stanze"><span class="lbl">Le tue stanze</span><span class="big num">${openRooms().filter(r => r.mia).length}</span><span class="note">${openRooms().filter(r => r.mia).map(r => esc(r.nome)).slice(0, 3).join(", ")}</span></button>
     </section>
+    <div class="card hn-cdi" id="h-cdi" hidden></div>
     <section class="hn-row">
       <div class="card"><div class="hn-head"><h2>Le mie cose da fare</h2>${openRooms().length ? `<button class="btn" id="h-new">+ Nuova attività</button>` : ""}</div>
         ${items.length ? `<div class="my-list">${grp("Scadute", late, "late")}${grp("Questa settimana", week)}${grp("Più avanti", later)}</div>` : `<p class="hn-empty">Niente assegnato a te: tutto in ordine.</p>`}</div>
@@ -1096,18 +1098,18 @@ async function viewVarie(reload = true) {
   const sedute = {}; for (const v of st.archivio) (sedute[v.seduta] = sedute[v.seduta] || []).push(v);
   $("#view").innerHTML = `
     <div class="card vr-intro"><div><h2 style="margin:0 0 4px">${st.prossima ? `Per il Consiglio di ${esc(quando)}` : "Per il prossimo Consiglio d’Istituto"}</h2>
-      <p class="hint" style="margin:0">${st.prossima ? "L’elenco è collegato a questa seduta dalla convocazione. Quello che aggiungi da qui in avanti va nella stessa seduta." : "Un blocco appunti comune: tutti possono aggiungere, correggere e riordinare. Quando arriva la convocazione l’elenco si collega da solo al consiglio."}</p></div>
+      <p class="hint" style="margin:0">${st.prossima ? "L’elenco è collegato a questa seduta dalla convocazione. Quello che aggiungi da qui in avanti va nella stessa seduta." : "Gli argomenti che vogliamo portare alle «Varie ed eventuali» del prossimo Consiglio d’Istituto. Tutti possono aggiungere, correggere e riordinare; quando arriva la convocazione l’elenco si collega da solo alla seduta."}</p></div>
       <div class="vr-btns">${st.riu ? `<button type="button" class="btn" id="vr-riu">Apri la riunione</button>` : ""}<button type="button" class="btn" id="vr-pdf">Esporta PDF</button></div></div>
     <form class="card vr-add" id="vr-add" autocomplete="off"><input type="text" id="vr-q" maxlength="200" placeholder="Scrivi un argomento e premi Invio" aria-label="Nuovo argomento">
       <button class="btn primary">Aggiungi</button></form>
     <div class="card">${st.aperte.map((v, i) => `<div class="vr"><div class="vr-n">${i + 1}</div>
-      <div class="vr-b"><b>${esc(v.titolo)}</b>${v.testo ? `<p>${esc(v.testo)}</p>` : ""}<span class="vr-m">aggiunto da ${esc(memberName(v.proposto_da))} · ${relDay((v.creato_il || today()).slice(0, 10))}</span></div>
+      <div class="vr-b"><b>${esc(v.titolo)}</b>${v.testo ? `<p>${esc(v.testo)}</p>` : ""}<span class="vr-m">${autore(v.proposto_da)}<span>${relDay((v.creato_il || today()).slice(0, 10))}</span></span></div>
       <div class="vr-a"><button type="button" class="btn link" data-vu="${v.id}" aria-label="Sposta su"${i ? "" : " disabled"}>↑</button><button type="button" class="btn link" data-vd="${v.id}" aria-label="Sposta giù"${i < st.aperte.length - 1 ? "" : " disabled"}>↓</button>
         <button type="button" class="btn link" data-ve="${v.id}">Modifica</button></div></div>`).join("")
       || `<p class="hint" style="margin:0">L’elenco è vuoto: scrivi qui sopra il primo argomento da portare in consiglio.</p>`}</div>
     ${st.archivio.length ? `<div class="card" style="margin-top:16px"><h2>Già portate in consiglio</h2>${Object.keys(sedute).sort().reverse().map(sd => `<div class="vr-sed-h"><h3 class="vr-sed">Seduta del ${esc(longDate(sd))} ${sd.slice(0, 4)}</h3>
       <button type="button" class="btn link" data-vp="${sd}">PDF</button></div>
-      <ol class="vr-list">${sedute[sd].sort((a, b) => a.ordine - b.ordine).map(v => `<li><b>${esc(v.titolo)}</b> <span class="muted">· ${esc(memberName(v.proposto_da))}</span></li>`).join("")}</ol>`).join("")}</div>` : ""}`;
+      <ol class="vr-list">${sedute[sd].sort((a, b) => a.ordine - b.ordine).map(v => `<li><b>${esc(v.titolo)}</b> ${autore(v.proposto_da)}</li>`).join("")}</ol>`).join("")}</div>` : ""}`;
   $("#vr-add").onsubmit = async e => { e.preventDefault(); const t = $("#vr-q").value.trim(); if (!t) return;
     const r = await api.varie_save(null, { titolo: t, ordine: Math.max(0, ...st.aperte.map(v => v.ordine)) + 1, seduta: st.prossima, riunione_id: st.rid });
     if (r.error) return toast(r.error); await viewVarie(true); const q = $("#vr-q"); if (q) q.focus(); };
@@ -1132,6 +1134,25 @@ function schedaVarie(v) {
   $("#vr-del").onclick = async () => { if (!confirm("Togliere questo argomento dall’elenco?")) return; const r = await api.varie_delete(v.id); if (r.error) return $("#vr-err").textContent = r.error; closeModal(); toast("Argomento tolto"); viewVarie(true); };
   $("#mform").onsubmit = async e => { e.preventDefault(); const r = await api.varie_save(v.id, { titolo: $("#vr-t").value, testo: $("#vr-x").value });
     if (r.error) return $("#vr-err").textContent = r.error; closeModal(); toast("Salvato"); viewVarie(true); };
+}
+
+// etichetta con chi ha scritto la proposta
+const autore = id => { const n = memberName(id) || "?"; return `<span class="who" title="Scritto da ${esc(n)}"><i>${esc(initials(n))}</i>${esc(n)}</span>`; };
+// riquadro in «Mie»: cosa portiamo al prossimo CdI, con aggiunta al volo
+async function riquadroCdi() {
+  const box = $("#h-cdi"); if (!box) return;
+  const r = await api.varie(); if (r.error || !$("#h-cdi")) return;
+  VARIE = r.varie || []; const st = varieStato(VARIE);
+  const quando = st.prossima ? `seduta di ${longDate(st.prossima)}${st.riu && st.riu.ora ? " alle " + st.riu.ora : ""}` : "data ancora da fissare";
+  box.hidden = false;
+  box.innerHTML = `<div class="hn-head"><h2>Da portare in CdI</h2><button type="button" class="btn link" id="hc-all">${st.aperte.length ? "Vedi tutti" : "Apri"}</button></div>
+    <p class="hint" style="margin:-2px 0 10px">${st.aperte.length ? `${st.aperte.length} ${st.aperte.length === 1 ? "argomento" : "argomenti"} per il prossimo Consiglio d’Istituto · ${esc(quando)}` : "Hai un tema da portare al prossimo Consiglio d’Istituto? Scrivilo qui: lo vedono e lo possono completare tutti."}</p>
+    ${st.aperte.length ? `<ol class="hc-list">${st.aperte.slice(0, 4).map(v => `<li><span>${esc(v.titolo)}</span> ${autore(v.proposto_da)}</li>`).join("")}${st.aperte.length > 4 ? `<li class="muted" style="list-style:none">e altri ${st.aperte.length - 4}…</li>` : ""}</ol>` : ""}
+    <form class="vr-add hc-add" id="hc-form" autocomplete="off"><input type="text" id="hc-q" maxlength="200" placeholder="Es. orari di uscita del venerdì" aria-label="Nuovo argomento da portare in CdI"><button class="btn primary">Aggiungi</button></form>`;
+  $("#hc-all").onclick = () => goView("varie");
+  $("#hc-form").onsubmit = async e => { e.preventDefault(); const t = $("#hc-q").value.trim(); if (!t) return;
+    const rr = await api.varie_save(null, { titolo: t, ordine: Math.max(0, ...st.aperte.map(v => v.ordine)) + 1, seduta: st.prossima, riunione_id: st.rid });
+    if (rr.error) return toast(rr.error); toast("Aggiunto: lo trovi in Agenda › Da portare in CdI"); riquadroCdi(); };
 }
 
 /* ==========================================================================
@@ -1319,7 +1340,7 @@ async function openActivity(a) {
   if ($("#vb-edit")) $("#vb-edit").onclick = () => openVerbale(a);
   if (a.tipo === "riunione") api.varie().then(rv => { const box = $("#ad-varie"); if (!box || rv.error) return;
     const l = (rv.varie || []).filter(v => v.riunione_id === a.id).sort((x, y) => x.ordine - y.ordine); if (!l.length) return;
-    box.innerHTML = `<div class="ad-sec">Varie ed eventuali · ${l.length}</div><ol class="vr-list">${l.map(v => `<li><b>${esc(v.titolo)}</b> <span class="muted">· ${esc(memberName(v.proposto_da))}</span></li>`).join("")}</ol>
+    box.innerHTML = `<div class="ad-sec">Varie ed eventuali · ${l.length}</div><ol class="vr-list">${l.map(v => `<li><b>${esc(v.titolo)}</b> ${autore(v.proposto_da)}</li>`).join("")}</ol>
       <div class="vb-btns"><button type="button" class="btn" id="ad-vpdf">Esporta PDF</button><button type="button" class="btn link" id="ad-vgo">Apri l’elenco</button></div>`;
     $("#ad-vpdf").onclick = () => varieStampa(l, `${longDate(a.giorno)} ${a.giorno.slice(0, 4)}`);
     $("#ad-vgo").onclick = () => { closeModal(); goView("varie"); }; });
@@ -1569,7 +1590,7 @@ const GUIDE = [
       : "Ogni argomento ha la sua stanza: «Generale» è di tutti, le altre solo di chi ci lavora. Scegli nel menu a destra quale stanza guardare.", i: "stanze" },
   { t: "Riunioni", d: "In Agenda › Riunioni trovi le prossime riunioni con l’ordine del giorno e l’archivio di quelle passate, con decisioni e verbale. Puoi vederle anche come linea del tempo.", i: "calendario" },
   { t: "Attività e follow-up", d: "Con «+ Nuova attività» crei un compito, gli dai una data e lo assegni a qualcuno. Aprilo per commentare o aggiungere i follow-up, i piccoli passi. Quello che tocca a te lo trovi sempre in «" + (TEL ? "Mie" : "Le mie attività") + "».", i: "attivita" },
-  { t: "Documenti e Varie", d: "In Documenti c’è l’archivio dei PDF del consiglio, ordinato per mese. In Agenda › Varie proponi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
+  { t: "Documenti e CdI", d: "In Documenti c’è l’archivio dei PDF del consiglio, ordinato per mese. In Agenda › Da portare in CdI (e nella pagina «"+(TEL ? "Mie" : "Le mie attività")+"») scrivi gli argomenti per le «Varie ed eventuali» del prossimo consiglio. Se ti perdi, in ogni sezione c’è il tasto «Aiuto».", i: "documenti" },
 ];
 async function welcome() {
   const u = S.status.utente || "";
