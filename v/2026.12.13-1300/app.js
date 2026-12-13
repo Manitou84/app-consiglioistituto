@@ -27,9 +27,8 @@ const MESI_BREVI = MESI.map(m => m.slice(0, 3));
 const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
 const GG = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
 const TIPO_LABEL = { attivita: "Attività", riunione: "Riunione", scadenza: "Scadenza" };
-const STATO_LABEL = { da_fare: "Da fare", fatto: "Fatto" };
-const STATO_BADGE = { da_fare: "muted", fatto: "ok" };
-const statoDi = a => a.stato === "fatto" ? "fatto" : "da_fare";   // «in corso» non c'è più: i dati vecchi valgono «da fare»
+const STATO_LABEL = { da_fare: "Da fare", in_corso: "In corso", fatto: "Fatto" };
+const STATO_BADGE = { da_fare: "muted", in_corso: "wait", fatto: "ok" };
 const ROOM_COLORS = ["#2457C5", "#C2570C", "#1E7A46", "#7A4FB8", "#B4235A", "#0E7C86", "#8A6D0B", "#5C6470"];
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
@@ -43,7 +42,6 @@ const SEC_ICONS = {
   attivita: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>',
   riepilogo: '<path d="M4 20V11M10 20V5M16 20v-6M22 20H2"/>',
   stanze: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
-  persone: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.8.2 5 2.6 5 5.8"/>',
   impostazioni: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
 };
 const SECTIONS = [
@@ -56,9 +54,9 @@ const SECTIONS = [
     ["impostazioni", "Impostazioni", [["impostazioni", "Account"], ["aspetto", "Colori"], ["appinfo", "App"]]],
     ["consiglio", "Info CdI", [["consiglio", "Consiglio"], ["ruoli", "Ruoli"], ["plessi", "Plessi"]]],
     ["guida", "Guida"],
-    ["utenti", "Gestione", [["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Novità"], ["testi", "Testi"], ["sviluppo", "Sviluppo"], ["copia", "Backup"]]]] },
+    ["utenti", "Gestione", [["utenti", "Utenti"], ["statistiche", "Statistiche"], ["idee", "Idee e novità"], ["testi", "Testi"], ["copia", "Copia di sicurezza"]]]] },
 ];
-const ADMIN_TABS = ["utenti", "statistiche", "idee", "copia", "testi", "sviluppo"];
+const ADMIN_TABS = ["utenti", "statistiche", "idee", "copia", "testi"];
 // App da telefono (web): menu raggruppato — Mie · Agenda · Documenti · Gruppo · Menu. Sul Mac resta com'è.
 if (window.WEBAPI) {
   const cal = SECTIONS.find(g => g.id === "calendario"); cal.tabs = cal.tabs.filter(t => t[0] !== "documenti");
@@ -105,10 +103,6 @@ const S = { view: "home", month: thisMonth(), room: "", data: null, status: null
 try { S.room = localStorage.getItem("cdi-stanza") || ""; } catch (e) { }
 function applyTheme() { document.body.className = "scuola"; }
 const isAdmin = () => S.status && S.status.is_admin;
-// Modalità sviluppatore: la stessa web app pubblicata anche in /prova/, solo per l'amministratore.
-// Le modifiche nuove vanno prima lì; passano a tutti solo quando l'amministratore ha finito i test.
-const CANALE = (window.CONFIG && window.CONFIG.canale) || "", PROVA = CANALE === "prova";
-const APP_URL = "https://manitou84.github.io/app-consiglioistituto/";
 const me = () => S.data && S.data.me;
 const members = () => (S.data && S.data.members) || [];
 const activeMembers = () => members().filter(m => m.stato === "attivo");
@@ -308,7 +302,7 @@ function renderShell() {
         <header class="top">
           <img class="tlogo" src="logo.png" alt="${APP_TITLE}">
           <div class="ctitle"><div class="hello"><span id="today-l"></span> · <b id="hh"></b></div>
-            <div class="title-row"><h1 id="title"></h1>${PROVA ? `<span class="prova-chip" title="Versione di prova: le novità qui non le vede ancora nessuno">Prova</span>` : ""}<span class="roomchip" id="roomchip" hidden></span><button class="helpbtn" id="helpbtn" title="Come si usa questa sezione"><b>i</b> Aiuto</button></div>
+            <div class="title-row"><h1 id="title"></h1><span class="roomchip" id="roomchip" hidden></span><button class="helpbtn" id="helpbtn" title="Come si usa questa sezione"><b>i</b> Aiuto</button></div>
             <select class="room-m" id="room-m" aria-label="Stanza"></select>
             <nav class="subtabs" id="subtabs"></nav></div>
           <div class="ctools"><button class="iconbtn ideabtn" id="ideabtn" title="Cassetto delle idee" aria-label="Cassetto delle idee"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></button><div class="monthnav" id="monthnav">
@@ -407,15 +401,8 @@ const HELP = {
   impostazioni: { t: "Profilo e programma", h: `<p>La tua password, l'aspetto del programma, la sincronizzazione e gli aggiornamenti.</p>
     <ol><li><b>Aggiorna programma…</b>: scegli lo zip nuovo (consiglio-istituto-mac.zip), il programma si aggiorna, mostra la barra di avanzamento e si riapre da solo.</li>
       <li><b>Aiuto</b> in fondo: come collegare Supabase la prima volta.</li></ol>` },
-  sviluppo: { t: "Sviluppo", h: `<p>Solo per l'amministratore. Le modifiche nuove vanno prima nella versione di prova: la apri da qui, la provi e, quando sei sicuro, dici «rilascia» e passa a tutti. Qui vedi anche se la prova ha modifiche non ancora rilasciate.</p>` },
-  idee: { t: "Idee e novità", h: `<p>Solo per l'amministratore.</p>
-    <ol><li>Le <b>idee ricevute</b> arrivano dalla lampadina in alto. Cambia lo stato e scrivi una risposta: la vede solo chi l’ha mandata.</li>
-      <li>Nelle <b>novità del prossimo aggiornamento</b> l’app elenca da sola le modifiche fatte; ci finiscono anche le idee che segni come <b>«Sviluppata»</b> e le novità che aggiungi a mano.</li>
-      <li>Spunta «Notifica» su quelle da far vedere a tutti e ritocca il testo se serve. Le modifiche che riguardano solo te sono già spente.</li>
-      <li>Resta tutto in bozza e non lo vede nessuno. Con <b>«Anteprima»</b> vedi la schermata come apparirà; con <b>«Approva e pubblica»</b> le voci spuntate compaiono a tutti, una volta, alla prossima apertura dell’app. Le altre si archiviano in silenzio e non vengono più proposte. Le idee collegate diventano «Fatta!» con la tua risposta.</li></ol>` },
   utenti: { t: "Utenti", h: `<p>Solo per l'amministratore. Le password non si vedono mai: si può solo creare un codice da mandare alla persona.</p>
     <ol><li><b>Crea utente</b>: nome e cognome. Il programma crea il nome utente (nome.cognome) e il codice di attivazione, con un messaggio pronto: copialo o premi «Invia su WhatsApp». La persona fa il «Primo accesso» con nome utente, codice e la sua password.</li>
-      <li><b>Invia credenziali</b> (su ogni utente): manda di nuovo i dati per entrare. A chi non ha ancora fatto il primo accesso va un nuovo codice di attivazione; a chi è già attivo puoi mandare solo nome utente e link, oppure un codice per una nuova password. Dal telefono si apre la condivisione, dal Mac WhatsApp.</li>
       <li><b>Codice nuova password</b>: per chi ha dimenticato la password. Le mandi il messaggio, lei tocca «Password dimenticata?» e ne sceglie una nuova. Tu non la vedi mai.</li>
       <li>I codici valgono 7 giorni e si usano una volta sola. Si vedono solo quando li crei: se si perdono, se ne crea uno nuovo.</li>
       <li><b>Chiudi profilo</b>: perde subito l'accesso; le sue cose aperte passano a chi scegli; commenti e storico restano. Si può riaprire.</li></ol>` },
@@ -497,7 +484,7 @@ function renderView() {
   $("#helpbtn").hidden = !HELP[S.view];
   if ($("#fab")) $("#fab").hidden = !(writeRooms().length && (TEL ? ["calendario", "agenda", "attivita"] : ["home", "calendario", "agenda", "attivita"]).includes(S.view));
   renderStatus();
-  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRegolamento, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida, consiglio: viewConsiglio, testi: viewTesti, sviluppo: viewSviluppo })[S.view]();
+  ({ home: viewHome, calendario: viewCalendario, agenda: viewAgenda, riunioni: viewRiunioni, documenti: viewDocumenti, attivita: viewAttivita, riepilogo: viewRiepilogo, stanze: viewStanze, impostazioni: viewImpostazioni, utenti: viewUtenti, statistiche: viewStatistiche, idee: viewIdee, ruoli: viewRegolamento, varie: viewVarie, plessi: viewPlessi, aspetto: viewImpostazioni, appinfo: viewImpostazioni, copia: viewCopia, guida: viewGuida, consiglio: viewConsiglio, testi: viewTesti })[S.view]();
 }
 
 /* ==========================================================================
@@ -507,7 +494,7 @@ const miaStanza = id => { const r = roomById(id); return !!(r && (r.mia || r.gen
 function myItems() {
   const d = S.data, mine = [];
   d.activities.filter(a => a.assegnata_a === me() && a.stato !== "fatto" && a.tipo !== "riunione")
-    .filter(a => miaStanza(a.stanza_id)).forEach(a => mine.push({ kind: "a", id: a.id, act: a, title: a.titolo, day: a.giorno, room: a.stanza_id, sub: TIPO_LABEL[a.tipo] }));
+    .filter(a => miaStanza(a.stanza_id)).forEach(a => mine.push({ kind: "a", id: a.id, act: a, title: a.titolo, day: a.giorno, room: a.stanza_id, sub: a.stato === "in_corso" ? "In corso" : TIPO_LABEL[a.tipo] }));
   d.followups.filter(f => f.assegnato_a === me() && !f.fatto && miaStanza(f.stanza_id)).forEach(f => { const a = d.activities.find(x => x.id === f.attivita_id); if (!a) return;
     mine.push({ kind: "f", id: f.id, act: a, title: f.testo, day: f.scadenza, room: f.stanza_id, sub: "Follow-up di «" + a.titolo + "»" }); });
   return mine.sort((x, y) => (x.day || "9999").localeCompare(y.day || "9999"));
@@ -606,7 +593,7 @@ function viewAgenda() {
 function actLine(a) {
   const f = fupsOf(a.id), done = f.filter(x => x.fatto).length;
   return `<div class="my-it" data-open="${a.id}"><div class="b"><span class="t">${a.ora ? esc(a.ora) + " · " : ""}${esc(a.titolo)}</span>
-    <span class="s"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${a.tipo !== "riunione" ? `<span class="badge ${STATO_BADGE[statoDi(a)]}">${STATO_LABEL[statoDi(a)]}</span>` : ""}
+    <span class="s"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${rtag(a.stanza_id)}${a.tipo !== "riunione" ? `<span class="badge ${STATO_BADGE[a.stato]}">${STATO_LABEL[a.stato]}</span>` : ""}
     ${a.assegnata_a ? `<span>${esc(memberName(a.assegnata_a))}</span>` : ""}${f.length ? `<span>${done}/${f.length} follow-up</span>` : ""}${a.n_comm ? `<span>${a.n_comm} commenti</span>` : ""}</span></div></div>`;
 }
 
@@ -623,7 +610,7 @@ function viewAttivita() {
       ${openRooms().length ? `<button class="btn primary" id="a-new">+ Nuova attività</button>` : ""}</div>
     ${list.length ? `<div class="act-list">${list.map(a => { const f = fupsOf(a.id), done = f.filter(x => x.fatto).length;
       return `<button type="button" class="card act-card" data-open="${a.id}">
-        <div class="atop"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${rtag(a.stanza_id)}${a.tipo !== "riunione" ? `<span class="badge ${STATO_BADGE[statoDi(a)]}">${STATO_LABEL[statoDi(a)]}</span>` : ""}</div>
+        <div class="atop"><span class="tipo">${TIPO_LABEL[a.tipo]}</span>${rtag(a.stanza_id)}${a.tipo !== "riunione" ? `<span class="badge ${STATO_BADGE[a.stato]}">${STATO_LABEL[a.stato]}</span>` : ""}</div>
         <h3>${esc(a.titolo)}</h3>
         <div class="meta">${a.assegnata_a ? `${av(a.assegnata_a)}<span>${esc(memberName(a.assegnata_a))}</span>` : `<span>Nessun responsabile</span>`}
           ${a.giorno ? `<span class="${isLate(a) ? "out" : ""}">${isLate(a) ? "scaduta " : ""}${relDay(a.giorno)}${a.ora ? " · " + esc(a.ora) : ""}</span>` : ""}${a.n_comm ? `<span>${a.n_comm} ${a.n_comm === 1 ? "commento" : "commenti"}</span>` : ""}</div>
@@ -666,7 +653,7 @@ function openActivityForm(a, preset) {
     <p class="err" id="a-err"></p>
     <div class="actions">${a ? `<button type="button" class="btn danger" id="a-del">Elimina</button>` : ""}<div class="grow"></div><button type="button" class="btn" id="a-no">Annulla</button><button class="btn primary">Salva</button></div>`);
   $("#mform").style.width = "620px";
-  let tipo = x.tipo, stato = statoDi(x);
+  let tipo = x.tipo, stato = x.stato;
   let odg = parseOdg(x.odg).punti; const presenti = parseOdg(x.odg).presenti, pdfVb = parseOdg(x.odg).pdf;
   const drawOdg = () => {
     const opts = sel => memberOptions(sel, $("#a-room").value, "Relatore");
@@ -1437,7 +1424,7 @@ function viewGuida() {
     ["Caricare la convocazione", "Agenda › Riunioni › «Importa convocazione (PDF)»: l’app crea le riunioni con l’ordine del giorno e collega l’elenco «Da portare in CdI»."],
     ["Caricare documenti", "Documenti › «Carica PDF»: l’app propone titolo, tipo, data e tag; controlli e salvi. Ti avvisa se sembra un doppione."],
     ["Utenti, Consiglio e plessi", `${M} › Gestione › Utenti per invitare e gestire gli account; la composizione del Consiglio e i plessi si modificano da Info CdI.`],
-    ["Copia di sicurezza", `${M} › Gestione › Backup: scarica un file con tutti i dati e i PDF.`],
+    ["Copia di sicurezza", `${M} › Gestione › Copia di sicurezza: scarica un file con tutti i dati e i PDF.`],
   ];
   const item = ([q, a]) => `<details class="gd"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`;
   $("#view").innerHTML = `<div class="guida-pg">
@@ -1589,38 +1576,6 @@ async function viewTesti() {
   $("#ts-save").onclick = async () => { const x = await api.testo_set("invito_cdi", $("#ts-t").value); if (x.error) return $("#ts-err").textContent = x.error; toast("Testo salvato"); };
 }
 
-/* Gestione › Sviluppo: versione di prova e versione di tutti */
-async function viewSviluppo() {
-  const web = !!(S.status && S.status.web), mia = (window.CONFIG && window.CONFIG.version) || S.status.version || "";
-  const qui = !web ? "App per Mac" : PROVA ? "Versione di prova" : "Versione di tutti";
-  $("#view").innerHTML = `<div class="settings">
-    <div class="card"><h2>Modalità sviluppatore</h2>
-      <p class="hint">Le modifiche nuove vanno prima nella <b>versione di prova</b>, che apri solo tu. Gli altri continuano a usare la <b>versione di tutti</b> e non vedono niente finché non dai il via.</p>
-      <div class="sv-ver"><div class="${PROVA ? "on" : ""}"><span>Versione di prova</span><b id="sv-p">${PROVA ? esc(mia) : "…"}</b><small>solo amministratore</small></div>
-        <div class="${web && !PROVA ? "on" : ""}"><span>Versione di tutti</span><b id="sv-t">${web && !PROVA ? esc(mia) : "…"}</b><small>tutti gli utenti</small></div></div>
-      <p class="muted" style="margin:10px 0 0">Stai usando: <b>${qui}</b>${web ? "" : ` (${esc(mia)}, arriva con lo zip)`}.</p>
-      <p class="sv-stato" id="sv-st"></p>
-      <div class="actions"><button type="button" class="btn primary" id="sv-open">${PROVA ? "Apri la versione di tutti" : "Apri la versione di prova"}</button></div></div>
-    <div class="card"><h2>Come funziona</h2>
-      <ol class="sv-passi"><li>Ti preparo le modifiche e le pubblico <b>solo nella versione di prova</b>.</li>
-        <li>La provi sul telefono o sul computer: si riconosce dall’etichetta <span class="prova-chip">Prova</span> accanto al titolo. Gli altri utenti, se ci entrano, vengono rimandati all’app di sempre.</li>
-        <li>Quando hai finito i test, dimmi <b>«rilascia»</b>: la versione di prova passa a tutti, insieme alle eventuali modifiche al database.</li>
-        <li>Poi in <b>Gestione › Novità</b> scegli quali novità far vedere e le approvi.</li></ol>
-      <p class="hint">I dati sono gli stessi nelle due versioni: quello che scrivi nella prova lo vedono tutti. Prova le funzioni nuove con attività o note di prova, e poi cancellale.</p>
-      ${web ? `<p class="hint">Sull’iPhone puoi mettere anche la versione di prova nella schermata Home: si chiama «CdI prova».</p>` : ""}</div></div>`;
-  if ($("#sv-open")) $("#sv-open").onclick = async () => { if (web) window.open(PROVA ? APP_URL : APP_URL + "prova/", "_blank", "noopener"); else { const r = await api.open_prova(); if (r.error) toast(r.error); } };
-  if (!web) return;
-  // legge la versione dell'altra copia (stesso sito, quindi la si può leggere)
-  try {
-    const t = await (await fetch((PROVA ? "../" : "prova/") + "config.js", { cache: "no-store" })).text();
-    const v = (/version:\s*"([^"]+)"/.exec(t) || [])[1];
-    if (!v) throw new Error("versione non trovata");
-    $(PROVA ? "#sv-t" : "#sv-p").textContent = v;
-    const p = PROVA ? mia : v, tt = PROVA ? v : mia;
-    $("#sv-st").textContent = p > tt ? "La versione di prova ha modifiche che gli altri non hanno ancora: quando hai finito i test, dimmi «rilascia»." : "Le due versioni sono uguali: non c’è niente da rilasciare.";
-  } catch (e) { $(PROVA ? "#sv-t" : "#sv-p").textContent = PROVA ? "—" : "non ancora pubblicata"; }
-}
-
 function viewCopia() {
   $("#view").innerHTML = `<div class="settings"><div class="card"><h2>Copia di sicurezza</h2>
     <p class="hint">Scarica un file zip con tutto: riunioni, verbali, attività, commenti, documenti e i loro PDF, «Da portare in CdI» e guida ai plessi. Le password non ci sono. Conservalo in un posto sicuro (per esempio una chiavetta o il tuo cloud personale).</p>
@@ -1648,7 +1603,7 @@ function viewRiunioni() {
   const past = all.filter(a => rnStato(a) !== "programma").sort((x, y) => (y.giorno + (y.ora || "")).localeCompare(x.giorno + (x.ora || "")));
   const card = a => { const o = parseOdg(a.odg), d = a.giorno ? new Date(a.giorno + "T12:00:00") : null, vb = hasVerbale(a), st = rnStato(a), isPast = st === "svolta";
     return `<button type="button" class="rn" data-open="${a.id}"><div class="rn-d">${d ? `<b>${d.getDate()}</b><span>${MESI_BREVI[d.getMonth()]} ${d.getFullYear()}</span>` : "<b>—</b>"}</div>
-      <div class="rn-b${st === "annullata" ? " rn-ann" : ""}"><b>${esc(a.titolo)}</b><span>${a.ora ? `<span>${esc(a.ora)}</span>` : ""}<span>${o.punti.length ? o.punti.length + (o.punti.length === 1 ? " punto" : " punti") : "ordine del giorno da preparare"}</span>
+      <div class="rn-b${st === "annullata" ? " rn-ann" : ""}"><b>${esc(a.titolo)}</b><span>${rtag(a.stanza_id)}${a.ora ? `<span>${esc(a.ora)}</span>` : ""}<span>${o.punti.length ? o.punti.length + (o.punti.length === 1 ? " punto" : " punti") : "ordine del giorno da preparare"}</span>
       ${st === "annullata" ? `<span class="badge muted">Annullata</span>` : ""}${isPast ? (vb || o.pdf ? `<span class="badge ok">Verbale</span>` : `<span class="badge wait">Verbale da scrivere</span>`) : ""}${o.pdf ? `<span class="badge">PDF</span>` : ""}</span></div></button>`; };
   $("#view").innerHTML = `<div class="rn-top"><input type="search" id="rn-q" placeholder="Cerca nelle riunioni: titolo, punti, decisioni…" value="${esc(S.rq || "")}" aria-label="Cerca nelle riunioni">
       ${isAdmin() ? `<button type="button" class="btn" id="rn-pdf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3"/></svg>Importa convocazione (PDF)</button>` : ""}</div>
@@ -1656,7 +1611,7 @@ function viewRiunioni() {
     <div class="arch-h"><h2>Archivio</h2>${vistaSeg("rn-vista", S.rnTl)}</div>
     ${S.rnTl ? timelineHtml(past.map(a => { const o = parseOdg(a.odg), st = rnStato(a), dec = o.punti.filter(p => p.d).length;
         return { data: a.giorno, titolo: a.titolo, tipo: st === "annullata" ? "ann" : "riu", open: `data-open="${a.id}"`,
-          sotto: `${st === "annullata" ? `<span class="badge muted">Annullata</span>` : dec ? `<span>${dec} ${dec === 1 ? "decisione" : "decisioni"}</span>` : hasVerbale(a) || o.pdf ? `<span class="badge ok">Verbale</span>` : `<span class="badge wait">Verbale da scrivere</span>`}` }; }),
+          sotto: `${rtag(a.stanza_id)}${st === "annullata" ? `<span class="badge muted">Annullata</span>` : dec ? `<span>${dec} ${dec === 1 ? "decisione" : "decisioni"}</span>` : hasVerbale(a) || o.pdf ? `<span class="badge ok">Verbale</span>` : `<span class="badge wait">Verbale da scrivere</span>`}` }; }),
         `Ancora nessuna riunione passata${q ? " con questa ricerca" : ""}.`)
       : `<div class="card">${past.map(card).join("") || `<p class="hint" style="margin:0">Ancora nessuna riunione passata${q ? " con questa ricerca" : ""}.</p>`}</div>`}`;
   $$("#rn-vista [data-v]").forEach(b => b.onclick = () => { S.rnTl = b.dataset.v === "1"; viewRiunioni(); });
@@ -1724,7 +1679,7 @@ async function openActivity(a) {
   if ($("#pdf-up")) $("#pdf-up").onclick = () => uploadVerbalePdf(a);
   if ($("#pdf-rm")) $("#pdf-rm").onclick = async () => { if (!confirm("Togliere il verbale in PDF da questa riunione?")) return;
     const r = await api.verbale_remove(a.id); if (r.error) return toast(r.error); toast("Verbale in PDF tolto"); await refresh(); const n = S.data.activities.find(z => z.id === a.id); if (n) openActivity(n); };
-  $$("#st-seg button").forEach(b => { b.classList.toggle("on", b.dataset.s === statoDi(a));
+  $$("#st-seg button").forEach(b => { b.classList.toggle("on", b.dataset.s === a.stato);
     b.onclick = async () => { const r = await api.set_activity_state(a.id, b.dataset.s); if (r.error) return toast(r.error); toast(STATO_LABEL[b.dataset.s]); reopen(); }; });
   $$("[data-tg]").forEach(b => b.onclick = async () => { await api.toggle_followup(b.dataset.tg); reopen(); });
   $$("[data-fx]").forEach(b => b.onclick = async () => { await api.delete_followup(b.dataset.fx); reopen(); });
@@ -1747,7 +1702,7 @@ async function openActivity(a) {
 function viewRiepilogo() {
   setTimeout(() => { const b = $("#anno-btn"); if (b) b.onclick = () => openAnno(); }, 0);
   const t = today(), acts = roomActs().filter(a => a.tipo !== "riunione"), r = roomById(S.room);
-  const done = acts.filter(a => a.stato === "fatto"), todo = acts.filter(a => a.stato !== "fatto"), late = acts.filter(isLate);
+  const done = acts.filter(a => a.stato === "fatto"), prog = acts.filter(a => a.stato === "in_corso"), todo = acts.filter(a => a.stato === "da_fare"), late = acts.filter(isLate);
   const ids = new Set(roomActs().map(a => a.id));
   const fups = S.data.followups.filter(f => ids.has(f.attivita_id));
   const people = (r ? r.membri : activeMembers().map(m => m.id)).map(id => {
@@ -1764,7 +1719,8 @@ function viewRiepilogo() {
       <span><b>Cosa abbiamo fatto quest’anno</b><small>I momenti salienti da settembre a giugno, da rivedere o stampare</small></span><span class="anno-go" aria-hidden="true">›</span></button>` : ""}
     <section class="hn-kpis">
       <div class="card hn-saldo"><span class="lbl">Fatte</span><span class="big num">${done.length}</span><span class="note"><span class="chipy">${acts.length ? Math.round(done.length / acts.length * 100) : 0}%</span>di ${acts.length} attività</span></div>
-      <div class="card"><span class="lbl">Da fare</span><span class="big num">${todo.length}</span><span class="note">ancora da completare</span></div>
+      <div class="card"><span class="lbl">In corso</span><span class="big num">${prog.length}</span><span class="note">qualcuno ci sta lavorando</span></div>
+      <div class="card"><span class="lbl">Da fare</span><span class="big num">${todo.length}</span><span class="note">non ancora iniziate</span></div>
       <div class="card"><span class="lbl">In ritardo</span><span class="big num ${late.length ? "out" : ""}">${late.length}</span><span class="note">data passata, non fatte</span></div>
     </section>
     <section class="hn-row3">
@@ -1967,8 +1923,6 @@ const GUIDE = [
   { t: "Documenti", d: "L’archivio dei PDF del Consiglio, ordinato per mese: convocazioni, verbali, delibere, circolari. Cerca una parola (anche dentro i PDF), tocca un tag o passa alla linea del tempo.", i: "documenti", hl: 2 },
   { t: "Gruppo", d: "Il lavoro di tutti: le attività, il riepilogo di cosa è fatto e cosa manca, le stanze tematiche. Tutti possono vedere tutte le stanze, per stare allineati con i lavori ma dentro una stanza scrive solo chi ne fa parte (nella «Generale» scrivono tutti).", i: "attivita", hl: 3 },
   { t: "Menu", d: "Impostazioni: account e password, accesso rapido con " + (TEL ? "Face ID o impronta" : "Touch ID") + " (così non devi riscrivere la password) e i colori dell’app, perché anche l’occhio vuole la sua parte. Poi Info CdI (chi fa parte del Consiglio e i referenti dei plessi) e la Guida.", i: "impostazioni", hl: 4 },
-  { t: "Il Consiglio e i ruoli", i: "persone", hl: 4, go: "ruoli", goL: "Apri i Ruoli",
-    d: "Com’è composto il Consiglio, chi fa cosa e cosa può o non può fare ciascuno lo trovi in Menu › Info CdI: in «Consiglio» nomi e cariche, in «Ruoli» i compiti di ognuno con gli articoli del regolamento." },
   { t: "Il cassetto delle idee", d: "Qualcosa non funziona? Ti manca una funzione? Tocca la lampadina in alto a destra e scrivilo: arriva direttamente all’amministratore. Ogni segnalazione aiuta a migliorare l’app per tutti: non esitare, anche le idee più piccole sono benvenute!", i: "idea" },
   ...(TEL ? [IS_IOS
     ? { t: "Mettila nella schermata Home", d: "Così si apre come un’app vera, a tutto schermo e con Face ID. In Safari tocca Condividi (il quadrato con la freccia in su), scorri e scegli «Aggiungi alla schermata Home», poi «Aggiungi». Da quel momento aprila sempre dall’icona.", i: "condividi" }
@@ -1998,13 +1952,11 @@ function showGuide(after) {
       <div class="g-top"><span class="muted">Passo ${i + 1} di ${GUIDE.length}</span><button class="btn link" id="g-skip">Salta</button></div>
       <div class="g-art g${i % 6}">${g.i === "logo" ? `<img src="logo.png" alt="">` : `<svg viewBox="0 0 24 24" aria-hidden="true">${SEC_ICONS[g.i]}</svg>`}
         ${TEL && g.hl !== undefined ? `<div class="g-bar" aria-hidden="true">${BARRA().map((l, k) => `<span class="${k === g.hl ? "on" : ""}"><svg viewBox="0 0 24 24">${SEC_ICONS[BARRA_ICO[k]]}</svg>${esc(l)}</span>`).join("")}</div>` : ""}</div>
-      <h2>${g.t}</h2>${g.d ? `<p>${g.d}</p>` : ""}
-      ${g.go ? `<button type="button" class="btn g-go" id="g-go">${g.goL} ›</button>` : ""}
+      <h2>${g.t}</h2><p>${g.d}</p>
       <div class="g-dots">${GUIDE.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</div>
       <div class="mact">${i ? `<button class="btn" id="g-back">Indietro</button>` : ""}<button class="btn primary" id="g-next">${i === 0 ? "Iniziamo" : last ? "Ho capito" : "Avanti"}</button></div></div>`);
     $("#mform").style.width = "440px";
     $("#g-skip").onclick = done;
-    if ($("#g-go")) $("#g-go").onclick = async () => { await done(); goView(g.go); };   // porta dritto alla pagina che spiega
     if ($("#g-back")) $("#g-back").onclick = () => { i--; paint(); };
     $("#g-next").onclick = () => { if (last) return done(); i++; paint(); };
   };
@@ -2062,136 +2014,20 @@ async function openIdeas() {
 }
 
 /* ---------- amministratore: idee ricevute e novità da pubblicare ---------- */
-/* ==========================================================================
-   Novità del prossimo aggiornamento: bozza che si riempie dalle idee «Sviluppata».
-   Nessuno la vede finché l'amministratore non la approva: solo allora va nella schermata delle novità.
-   ========================================================================== */
-const BOZZA_KEY = "admin_bozza_novita";
-const RISPOSTA_FATTA = "Fatto! La trovi nell’ultimo aggiornamento dell’app. Grazie per l’idea!";
-// Registro delle modifiche fatte all'app, aggiornato a ogni versione: l'app le propone da sole nella bozza
-// e l'amministratore sceglie quali far vedere a tutti. «admin: true» = riguarda solo l'amministratore (proposta spenta).
-const MODIFICHE = [
-  { id: "2026-12-12-timeline", v: "12 dicembre", t: "Linea del tempo", d: "In Riunioni e in Documenti l’archivio si può vedere come linea del tempo, mese per mese." },
-  { id: "2026-12-12-portare", v: "12 dicembre", t: "Da portare in CdI", d: "In Agenda e nella tua pagina: proponi un argomento per il prossimo Consiglio. Tutti possono aggiungere e riordinare." },
-  { id: "2026-12-12-plessi", v: "12 dicembre", t: "Guida ai plessi", d: "In Menu › Info CdI › Plessi: i referenti di ogni plesso, anno per anno." },
-  { id: "2026-12-12-consiglio", v: "12 dicembre", t: "Composizione del Consiglio", d: "In Menu › Info CdI › Consiglio: tutti i membri eletti e le cariche." },
-  { id: "2026-12-12-colori", v: "12 dicembre", t: "Scegli i colori", d: "In Menu › Impostazioni › Colori: cinque combinazioni, ognuno la sua." },
-  { id: "2026-12-12-faceid", v: "12 dicembre", t: "Blocco con Face ID o impronta", d: "Attivalo da Menu › Impostazioni: l’app si blocca dopo un minuto in sottofondo." },
-  { id: "2026-12-12-menu", v: "12 dicembre", t: "Barra e menu nuovi", d: "Il primo tasto porta il tuo nome; «Gruppo» raccoglie i lavori; nel Menu trovi Impostazioni, Info CdI e Guida." },
-  { id: "2026-12-12-gruppo", v: "12 dicembre", t: "Tutte le stanze visibili", d: "In Gruppo puoi leggere tutte le stanze per restare allineato; scrive solo chi ne fa parte." },
-  { id: "2026-12-12-convocazione", v: "12 dicembre", t: "Convocazione in PDF nella riunione", d: "Apri una riunione e tocca «Convocazione (PDF)» per leggerla." },
-  { id: "2026-12-12-invito", v: "12 dicembre", t: "Invito per i genitori", d: "Nella riunione, «Invito per i genitori» prepara il messaggio con l’OdG e lo inoltra su WhatsApp con il PDF." },
-  { id: "2026-12-12-guida", v: "12 dicembre", t: "Guida nuova", d: "La trovi in Menu › Guida: tutte le sezioni dell’app, passo passo." },
-  { id: "2026-12-12-backup", v: "12 dicembre", t: "Copia di sicurezza", d: "In Gestione: scarica tutti i dati in un file.", admin: true },
-  { id: "2026-12-12-testi", v: "12 dicembre", t: "Modello dell’invito", d: "In Gestione › Testi cambi il testo dell’invito per i genitori.", admin: true },
-  { id: "2026-12-13-ruoli", v: "13 dicembre", t: "Ruoli e regolamento", d: "In Menu › Info CdI › Ruoli: chi fa cosa nel Consiglio, con gli articoli del regolamento e il testo completo." },
-  { id: "2026-12-13-guida-ruoli", v: "13 dicembre", t: "Il Consiglio nella guida", d: "Nella guida una scheda porta dritto alla pagina dei ruoli." },
-  { id: "2026-12-13-credenziali", v: "13 dicembre", t: "Invia credenziali", d: "In Gestione › Utenti, su ogni persona: nome utente, link e codice su WhatsApp.", admin: true },
-  { id: "2026-12-13-stati", v: "13 dicembre", t: "Attività più semplici", d: "Ogni attività è «Da fare» o «Fatto»: niente più «In corso»." },
-  { id: "2026-12-13-agenda", v: "13 dicembre", t: "Agenda più pulita", d: "Nell’elenco e nelle riunioni non c’è più l’etichetta della stanza." },
-  { id: "2026-12-13-sviluppo", v: "13 dicembre", t: "Modalità sviluppatore", d: "In Gestione › Sviluppo: le novità si provano nella versione di prova prima di darle a tutti.", admin: true },
-  { id: "2026-12-13-novita", v: "13 dicembre", t: "Novità dalle modifiche", d: "In Gestione › Novità l’app propone le modifiche fatte e scegli tu quali annunciare.", admin: true },
-];
-let BOZZA = { titolo: "", voci: [], gestite: [] };
-async function caricaBozza() {
-  const r = await api.testo_get(BOZZA_KEY);
-  try { const b = JSON.parse((r && r.testo) || "{}");
-    BOZZA = { titolo: String(b.titolo || ""), voci: Array.isArray(b.voci) ? b.voci.filter(v => v && v.t) : [], gestite: Array.isArray(b.gestite) ? b.gestite : [] }; }
-  catch (e) { BOZZA = { titolo: "", voci: [], gestite: [] }; }
-  // le modifiche nuove entrano da sole nella bozza: proposte accese, tranne quelle che riguardano solo l'amministratore
-  for (const m of MODIFICHE) if (!BOZZA.gestite.includes(m.id) && !BOZZA.voci.some(v => v.mod === m.id))
-    BOZZA.voci.push({ mod: m.id, t: m.t, d: m.d, on: !m.admin });
-}
-async function salvaBozza() {
-  const j = JSON.stringify(BOZZA);
-  if (j.length > 20000) { toast("La bozza è troppo lunga: pubblica queste novità o togli qualche voce"); return false; }
-  const r = await api.testo_set(BOZZA_KEY, j);
-  if (r && r.error) toast(r.error);
-  return !(r && r.error);
-}
-function drawBozza() {
-  const c = $("#bz-card"); if (!c) return;
-  const ph = `Aggiornamento di ${MESI[new Date().getMonth()]}`, on = BOZZA.voci.filter(v => v.on !== false).length;
-  const fonte = v => { if (v.mod) { const m = MODIFICHE.find(x => x.id === v.mod) || {}; return `Modifica del ${esc(m.v || "")}${m.admin ? " · riguarda solo te" : ""}`; }
-    if (v.idea) return `Dall’idea di ${esc((memberById(v.autore) || {}).nome || "un membro")} · alla pubblicazione diventa «Fatta!» e riceve la risposta`;
-    return "Aggiunta da te"; };
-  c.innerHTML = `<div class="bz-h"><h2>Novità del prossimo aggiornamento</h2><span class="badge wait">Bozza</span></div>
-    <p class="hint">L’app elenca da sola le modifiche fatte; qui finiscono anche le idee che segni come «Sviluppata». Spunta quelle da far vedere a tutti e, se vuoi, ritocca il testo. Nessuno vede niente finché non approvi.</p>
-    <label class="f"><span>Titolo</span><input type="text" id="bz-t" maxlength="80" placeholder="${ph}" value="${esc(BOZZA.titolo)}"></label>
-    <div class="bz-list">${BOZZA.voci.map((v, i) => `<div class="bz-v${v.on === false ? " off" : ""}" data-i="${i}">
-      <label class="bz-on" title="Notifica agli utenti"><input type="checkbox" class="bz-chk"${v.on === false ? "" : " checked"} aria-label="Notifica «${esc(v.t)}»"><span>Notifica</span></label>
-      <div class="bz-f"><input type="text" class="bz-vt" maxlength="60" value="${esc(v.t)}" aria-label="Titolo">
-        <input type="text" class="bz-vd" maxlength="160" value="${esc(v.d || "")}" placeholder="Spiegazione breve" aria-label="Spiegazione">
-        <small class="muted">${fonte(v)}</small></div>
-      <div class="bz-act"><button type="button" class="btn link" data-bzu="${i}" ${i ? "" : "disabled"} aria-label="Sposta su">↑</button>
-        <button type="button" class="btn link" data-bzd="${i}" ${i < BOZZA.voci.length - 1 ? "" : "disabled"} aria-label="Sposta giù">↓</button>
-        ${v.mod ? "" : `<button type="button" class="btn link danger" data-bzx="${i}">Togli</button>`}</div></div>`).join("")
-      || `<p class="muted bz-vuota">Nessuna modifica nuova da annunciare. Tocca «Sviluppata» su un’idea qui sotto, oppure aggiungi una novità a mano.</p>`}</div>
-    <div class="bz-bar"><button type="button" class="btn" id="bz-add">+ Aggiungi novità</button><div class="grow"></div>
-      ${on ? `<button type="button" class="btn" id="bz-prev">Anteprima</button>` : ""}
-      ${BOZZA.voci.length ? `<button type="button" class="btn primary" id="bz-ok">${on ? `Approva e pubblica (${on})` : "Archivia senza notificare"}</button>` : ""}</div>
-    <p class="err" id="bz-err"></p>`;
-  const leggi = () => { BOZZA.titolo = $("#bz-t").value.trim();
-    $$(".bz-v").forEach(el => { const v = BOZZA.voci[+el.dataset.i]; v.t = $(".bz-vt", el).value.trim(); v.d = $(".bz-vd", el).value.trim(); v.on = $(".bz-chk", el).checked; }); };
-  let t; const salvaPoi = () => { clearTimeout(t); t = setTimeout(async () => { leggi(); await salvaBozza(); }, 600); };
-  $$("#bz-card input[type=text]").forEach(i => i.oninput = salvaPoi);
-  $$(".bz-chk").forEach(x => x.onchange = async () => { leggi(); await salvaBozza(); drawBozza(); });
-  $$("[data-bzu]").forEach(b => b.onclick = () => { leggi(); const i = +b.dataset.bzu; [BOZZA.voci[i - 1], BOZZA.voci[i]] = [BOZZA.voci[i], BOZZA.voci[i - 1]]; salvaBozza(); drawBozza(); });
-  $$("[data-bzd]").forEach(b => b.onclick = () => { leggi(); const i = +b.dataset.bzd; [BOZZA.voci[i + 1], BOZZA.voci[i]] = [BOZZA.voci[i], BOZZA.voci[i + 1]]; salvaBozza(); drawBozza(); });
-  $$("[data-bzx]").forEach(b => b.onclick = async () => { leggi(); const v = BOZZA.voci[+b.dataset.bzx];
-    if (!confirm(`Togliere «${v.t}»?${v.idea ? " L’idea torna tra quelle da sviluppare." : ""}`)) return;
-    BOZZA.voci.splice(+b.dataset.bzx, 1); await salvaBozza(); viewIdee(); });
-  $("#bz-add").onclick = async () => { leggi(); BOZZA.voci.push({ t: "Nuova funzione", d: "", on: true }); await salvaBozza(); drawBozza(); const l = $$(".bz-vt"); l[l.length - 1].select(); };
-  const scelte = () => { leggi(); return { titolo: BOZZA.titolo || ph, voci: BOZZA.voci.filter(v => v.on !== false && v.t).map(v => ({ t: v.t, d: v.d || "" })) }; };
-  if ($("#bz-prev")) $("#bz-prev").onclick = () => { const c = scelte();
-    modal(`<div class="news"><div class="news-band"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg><span>${esc(c.titolo)}</span></div><h2>Cosa c'è di nuovo</h2>${newsHtml(c)}
-      <p class="hint" style="text-align:center">Anteprima: così la vedranno tutti all’apertura dell’app.</p><div class="mact"><button class="btn primary" id="n-ok">Chiudi anteprima</button></div></div>`);
-    $("#mform").style.width = "460px"; $("#n-ok").onclick = closeModal; };
-  if ($("#bz-ok")) $("#bz-ok").onclick = async () => {
-    const c = scelte(), idee = BOZZA.voci.filter(v => v.idea), tacite = BOZZA.voci.length - c.voci.length;
-    const msg = c.voci.length
-      ? `Approvi e pubblichi ${c.voci.length} novità? Le vedranno tutti, una volta, alla prossima apertura dell’app.${tacite ? `\n\nLe altre ${tacite} non spuntate si archiviano senza avvisare nessuno.` : ""}`
-      : "Nessuna voce è spuntata: archivio queste modifiche senza avvisare nessuno?";
-    if (!confirm(msg + (idee.length ? `\n\n${idee.length === 1 ? "L’idea collegata diventa" : `Le ${idee.length} idee collegate diventano`} «Fatta!» con la tua risposta.` : ""))) return;
-    $("#bz-ok").disabled = true;
-    if (c.voci.length) { const res = await api.admin_news_publish(c.titolo, c.voci);
-      if (res.error) { $("#bz-ok").disabled = false; return $("#bz-err").textContent = res.error; } }
-    for (const v of idee) await api.admin_idea_state(v.idea, "fatta", v.risposta || RISPOSTA_FATTA);
-    BOZZA = { titolo: "", voci: [], gestite: [...new Set([...BOZZA.gestite, ...BOZZA.voci.filter(v => v.mod).map(v => v.mod)])] };
-    await salvaBozza();
-    toast(c.voci.length ? "Novità pubblicate: le vedranno tutti alla prossima apertura" : "Modifiche archiviate senza notifica"); viewIdee(); };
-}
-function openSviluppata(x) {
-  if (!x) return;
-  const m = memberById(x.autore) || {}, primo = (x.testo || "").split(/[.!?\n]/)[0].trim();
-  modal(`<h2>Idea sviluppata</h2>
-    <p class="hint" style="margin-top:-4px">Diventa una voce delle novità del prossimo aggiornamento. Resta in bozza finché non la approvi.</p>
-    <blockquote class="sv-idea">${esc(x.testo)}<small>${esc(m.nome || "Ex membro")}</small></blockquote>
-    <label class="f"><span>Titolo della novità</span><input type="text" id="sv-t" maxlength="60" value="${esc(primo.length > 60 ? primo.slice(0, 57) + "…" : primo)}"></label>
-    <label class="f"><span>Spiegazione breve (cosa fa e dove si trova)</span><input type="text" id="sv-d" maxlength="160" placeholder="es. La trovi in Menu › Impostazioni"></label>
-    <label class="f"><span>Risposta a ${esc((m.nome || "chi l’ha scritta").split(" ")[0])}, quando pubblichi</span><input type="text" id="sv-r" maxlength="1000" value="${esc(RISPOSTA_FATTA)}"></label>
-    <p class="err" id="sv-err"></p>
-    <div class="actions"><button type="button" class="btn" id="sv-no">Annulla</button><div class="grow"></div><button class="btn primary">Aggiungi alle novità</button></div>`);
-  $("#mform").style.width = "560px";
-  $("#sv-no").onclick = closeModal;
-  $("#mform").onsubmit = async e => { e.preventDefault();
-    const t = $("#sv-t").value.trim(); if (!t) return $("#sv-err").textContent = "Scrivi il titolo della novità";
-    await caricaBozza();
-    BOZZA.voci.push({ t, d: $("#sv-d").value.trim(), on: true, idea: x.id, autore: x.autore, risposta: $("#sv-r").value.trim() || RISPOSTA_FATTA });
-    if (!(await salvaBozza())) return;
-    if (x.stato === "nuova" || x.stato === "letta") await api.admin_idea_state(x.id, "in_lavorazione", x.risposta || "");
-    closeModal(); toast("Aggiunta alle novità in preparazione"); viewIdee(); };
-}
-
 async function viewIdee() {
   $("#view").innerHTML = `<div class="card"><p class="muted">Caricamento…</p></div>`;
-  const [r, nw] = await Promise.all([api.ideas(), api.news(true), caricaBozza()]);
+  const [r, nw] = await Promise.all([api.ideas(), api.news(true)]);
   if (S.view !== "idee") return;
   const ideas = r.ideas || [], nuove = ideas.filter(x => x.stato === "nuova").length;
   $("#view").innerHTML = `
-    <div class="card" id="bz-card"></div>
-    ${(nw.news || []).length ? `<details class="card" style="margin-top:16px"><summary class="muted" style="cursor:pointer">Novità già pubblicate (${nw.news.length})</summary>
-        ${nw.news.map(n => `<div class="news-past"><h3>${esc(n.titolo)} <small class="muted">${shortDate(n.creata_il)}</small> <button class="btn link" data-ndel="${n.id}">Elimina</button></h3>${newsHtml(n)}</div>`).join("")}</details>` : ""}
+    <div class="card"><h2>Pubblica le novità di un aggiornamento</h2>
+      <p class="hint">Ogni persona le vede una volta sola, appena apre l'app. Scrivi solo quello che interessa a tutti, con parole semplici.</p>
+      <label class="f"><span>Titolo</span><input type="text" id="nw-t" maxlength="80" placeholder="Aggiornamento di ${MESI[new Date().getMonth()]}"></label>
+      <div id="nw-voci">${[0, 1, 2].map(i => `<div class="row2"><label class="f"><span>Novità ${i + 1}</span><input type="text" class="nw-vt" maxlength="60" placeholder="${["es. Entra con Face ID", "es. Cassetto delle idee", ""][i]}"></label>
+        <label class="f"><span>Spiegazione breve</span><input type="text" class="nw-vd" maxlength="160" placeholder="${["Attivalo da Impostazioni, niente più password", "Manda le tue proposte per migliorare l'app", ""][i]}"></label></div>`).join("")}</div>
+      <button class="btn" id="nw-prev">Anteprima</button> <button class="btn primary" id="nw-pub">Pubblica</button> <span class="err" id="nw-err"></span>
+      ${(nw.news || []).length ? `<details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Novità già pubblicate (${nw.news.length})</summary>
+        ${nw.news.map(n => `<div class="news-past"><h3>${esc(n.titolo)} <small class="muted">${shortDate(n.creata_il)}</small> <button class="btn link" data-ndel="${n.id}">Elimina</button></h3>${newsHtml(n)}</div>`).join("")}</details>` : ""}</div>
     <div class="card" style="margin-top:16px"><h2>Idee ricevute${nuove ? ` <span class="badge wait">${nuove} nuove</span>` : ""}</h2>
       ${r.error ? `<p class="err">${esc(r.error)}</p>` : ""}
       ${ideas.map(x => { const m = memberById(x.autore) || {}; return `<div class="idea-adm" data-id="${x.id}">
@@ -2199,11 +2035,16 @@ async function viewIdee() {
         <p>${esc(x.testo)}</p>
         <div class="row2" style="align-items:end"><label class="f"><span>Stato</span><select class="ia-st">${Object.entries(IDEA_STATI).map(([k, l]) => `<option value="${k}"${k === x.stato ? " selected" : ""}>${k === "nuova" ? "Nuova" : l}</option>`).join("")}</select></label>
           <label class="f"><span>Risposta (la vede chi l'ha scritta)</span><input type="text" class="ia-ans" maxlength="1000" value="${esc(x.risposta || "")}"></label></div>
-        <div class="ia-acts"><button class="btn ia-save">Salva</button>
-          ${BOZZA.voci.some(v => v.idea === x.id) ? `<span class="badge ok">Nelle novità in preparazione</span>`
-            : x.stato !== "scartata" && x.stato !== "fatta" ? `<button class="btn primary ia-svil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Sviluppata</button>` : ""}</div></div>`; }).join("") || `<p class="muted">Ancora nessuna idea ricevuta.</p>`}</div>`;
-  drawBozza();
-  $$(".idea-adm").forEach(el => { const b = $(".ia-svil", el); if (b) b.onclick = () => openSviluppata(ideas.find(x => x.id === el.dataset.id)); });
+        <button class="btn ia-save">Salva</button></div>`; }).join("") || `<p class="muted">Ancora nessuna idea ricevuta.</p>`}</div>`;
+  const collect = () => ({ titolo: $("#nw-t").value.trim() || $("#nw-t").placeholder,
+    voci: $$("#nw-voci .row2").map(r => ({ t: $(".nw-vt", r).value.trim(), d: $(".nw-vd", r).value.trim() })).filter(v => v.t) });
+  $("#nw-prev").onclick = () => { const c = collect(); if (!c.voci.length) return $("#nw-err").textContent = "Scrivi almeno una novità";
+    modal(`<div class="news"><div class="news-band"><span>${esc(c.titolo)}</span></div><h2>Cosa c'è di nuovo</h2>${newsHtml(c)}<div class="mact"><button class="btn primary" id="n-ok">Chiudi anteprima</button></div></div>`);
+    $("#mform").style.width = "460px"; $("#n-ok").onclick = closeModal; };
+  $("#nw-pub").onclick = async () => { const c = collect(); if (!c.voci.length) return $("#nw-err").textContent = "Scrivi almeno una novità";
+    if (!confirm("Pubblicare queste novità? Le vedranno tutti al prossimo accesso.")) return;
+    const res = await api.admin_news_publish(c.titolo, c.voci); if (res.error) return $("#nw-err").textContent = res.error;
+    toast("Novità pubblicate"); viewIdee(); };
   $$("[data-ndel]").forEach(b => b.onclick = async () => { if (!confirm("Eliminare queste novità?")) return; const res = await api.admin_news_delete(b.dataset.ndel); toast(res.error || "Eliminate"); viewIdee(); });
   $$(".idea-adm").forEach(el => $(".ia-save", el).onclick = async () => {
     const res = await api.admin_idea_state(el.dataset.id, $(".ia-st", el).value, $(".ia-ans", el).value); toast(res.error || "Salvato"); });
@@ -2405,7 +2246,8 @@ async function viewUtenti() {
         <td><div class="u"><span class="av lg" style="background:${m.colore || "#5C6470"}">${esc(initials(m.nome))}</span><div><b>${esc(m.nome)}</b>${m.io ? " (tu)" : ""}<small>${esc(m.utente)}</small>${ruoliChips(memberById(m.id) || m, true)}</div></div></td>
         <td class="muted">${esc(m.stanze.join(", "))}</td><td>${badge(m)}</td>
         <td><div class="acts">
-          ${m.stato !== "chiuso" && !m.io ? `<button class="btn primary cred-btn" data-cred="${m.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5z"/></svg>Invia credenziali</button>` : ""}
+          ${m.stato === "invitato" ? `<button class="btn" data-code="${m.id}">Nuovo codice di attivazione</button>` : ""}
+          ${m.stato === "attivo" && !m.io ? `<button class="btn" data-code="${m.id}">Codice nuova password</button>` : ""}
           ${m.stato !== "chiuso" ? `<button class="btn" data-roles="${m.id}">Ruoli</button>` : ""}
           <button class="btn link" data-det="${m.id}">Dettagli</button>
           ${m.io ? "" : m.stato === "chiuso" ? `<button class="btn" data-reopen="${m.id}">Riapri</button>` : `<button class="btn danger" data-close="${m.id}">Chiudi profilo</button>`}
@@ -2419,7 +2261,6 @@ async function viewUtenti() {
     const res = await api.admin_invite($("#i-nome").value, $("#i-cogn").value); b.disabled = false;
     if (res.error) return $("#i-err").textContent = res.error;
     toast("Invitato"); await refresh(); if (S.view === "utenti") await viewUtenti(); if (res.code) openCode(res); else if (res.error) toast(res.error); };
-  $$("[data-cred]").forEach(b => b.onclick = () => openCredenziali(byId(b.dataset.cred), r.app_link));
   $$("[data-code]").forEach(b => b.onclick = async () => { const m = byId(b.dataset.code);
     if (!confirm(m.stato === "attivo" ? `Creare per ${m.nome} un codice per scegliere una nuova password? La password attuale resta valida finché non la cambia.` : `Creare un nuovo codice di attivazione per ${m.nome}? Quello di prima smette di valere.`)) return;
     const res = await api.admin_code(m.id); if (res.error) return toast(res.error); openCode(res); });
@@ -2429,54 +2270,19 @@ async function viewUtenti() {
   $$("[data-roles]").forEach(b => b.onclick = () => openRuoli(memberById(b.dataset.roles) || byId(b.dataset.roles)));
 }
 
-// «Invia credenziali» dalla riga dell'utente: nome utente + link dell'app, e il codice quando serve.
-// La password non c'è mai: la sceglie la persona e nessuno la vede.
-function openCredenziali(m, link) {
-  const nome1 = m.nome.split(" ")[0], inv = m.stato === "invitato";
-  modal(`<h2>Invia credenziali · ${esc(m.nome)}</h2>
-    <p class="hint" style="margin-top:-4px">La password non si può inviare: la sceglie ${esc(nome1)} e non la vede nessuno, nemmeno tu.</p>
-    <div class="cred-opts">
-      ${inv ? `<label class="cred-opt"><input type="radio" name="cr" value="att" checked><span><b>Nome utente e nuovo codice di attivazione</b><small>Per il primo accesso. Il codice inviato prima smette di valere.</small></span></label>`
-        : `<label class="cred-opt"><input type="radio" name="cr" value="pro" checked><span><b>Nome utente e link dell’app</b><small>Promemoria per entrare: la password resta quella che ha scelto.</small></span></label>
-           <label class="cred-opt"><input type="radio" name="cr" value="pw"><span><b>Nome utente e codice per una nuova password</b><small>Se l’ha dimenticata. La password attuale vale finché non la cambia.</small></span></label>`}
-    </div>
-    <p class="err" id="cr-err"></p>
-    <div class="actions"><button type="button" class="btn" id="cr-no">Annulla</button><div class="grow"></div><button type="button" class="btn primary" id="cr-go">Prepara il messaggio</button></div>`);
-  $("#mform").style.width = "560px";
-  $("#cr-no").onclick = closeModal;
-  $("#cr-go").onclick = async () => {
-    const k = ($("input[name=cr]:checked") || {}).value;
-    if (k === "pro") {
-      const l = link || (S.status && S.status.app_link) || "";
-      return openCode({ kind: "promemoria", nome: m.nome, utente: m.utente,
-        text: `Ciao ${nome1}, ecco i tuoi dati per entrare nell’app del Consiglio d’Istituto.\n\n${l ? `Link: ${l}\n` : ""}Nome utente: ${m.utente}\n\nLa password è quella che hai scelto tu. Se non la ricordi, scrivimi e ti mando un codice per crearne una nuova.` });
-    }
-    $("#cr-go").disabled = true;
-    const res = await api.admin_code(m.id); $("#cr-go").disabled = false;
-    if (res.error) return $("#cr-err").textContent = res.error;
-    openCode(res);
-  };
-}
-async function inviaWhatsApp(testo) {
-  // telefono: il foglio di condivisione porta dritto alla chat della persona; Mac e PC: si apre WhatsApp con il testo pronto
-  if (TEL && navigator.share) { try { await navigator.share({ text: testo }); return { ok: true }; } catch (e) { if (e && e.name === "AbortError") return { annullato: true }; } }
-  return api.open_whatsapp(testo);
-}
-
 function openCode(res) {
   const inv = res.kind === "invito";
-  const pro = res.kind === "promemoria";
-  modal(`<h2>${inv ? "Credenziali di primo accesso" : pro ? "Promemoria per entrare" : "Codice per una nuova password"} · ${esc(res.nome)}</h2>
+  modal(`<h2>${inv ? "Utente creato" : "Codice per una nuova password"} · ${esc(res.nome)}</h2>
     <div class="ad-meta"><div><span>Nome utente</span><b style="font-size:17px">${esc(res.utente)}</b></div>
-      ${res.code ? `<div><span>${inv ? "Codice di attivazione" : "Codice"}</span><b style="font-size:17px;letter-spacing:.08em">${esc(res.code)}</b></div>` : ""}</div>
+      <div><span>${inv ? "Codice di attivazione" : "Codice"}</span><b style="font-size:17px;letter-spacing:.08em">${esc(res.code)}</b></div></div>
     <label class="f"><span>Messaggio da mandare a ${esc(res.nome.split(" ")[0])}</span><textarea id="im-t" rows="11" style="width:100%">${esc(res.text)}</textarea></label>
-    <p class="hint">Puoi ritoccare il testo prima di inviarlo.${pro ? "" : " Il codice vale 7 giorni e si usa una volta; lo vedi solo adesso (se si perde, se ne crea uno nuovo)."}</p>
+    <p class="hint">Puoi ritoccare il testo prima di inviarlo. Il codice vale 7 giorni e si usa una volta; lo vedi solo adesso (se si perde, se ne crea uno nuovo).</p>
     <div class="actions"><button type="button" class="btn" id="im-no">Chiudi</button><div class="grow"></div>
       <button type="button" class="btn" id="im-copy">Copia</button><button type="button" class="btn primary" id="im-wa">Invia su WhatsApp</button></div>`);
   $("#mform").style.width = "600px";
   $("#im-no").onclick = closeModal;
   $("#im-copy").onclick = async () => { try { await navigator.clipboard.writeText($("#im-t").value); } catch (e) { $("#im-t").select(); document.execCommand("copy"); } toast("Messaggio copiato"); };
-  $("#im-wa").onclick = async () => { const r = await inviaWhatsApp($("#im-t").value); if (r.annullato) return; toast(r.error || (TEL ? "Scegli WhatsApp e la persona, poi invia" : "Si apre WhatsApp: scegli la persona e invia")); };
+  $("#im-wa").onclick = async () => { const r = await api.open_whatsapp($("#im-t").value); toast(r.error || "Si apre WhatsApp: scegli la persona e invia"); };
 }
 
 function openCloseMember(m, ms) {
@@ -2522,15 +2328,7 @@ document.addEventListener("keydown", e => {
    Avvio
    ========================================================================== */
 let polling = false, welcomed = false;
-function renderSoloAdmin() {   // la versione di prova non è per gli altri utenti
-  $("#app").innerHTML = `<div class="login-wrap"><div class="card login-card">
-    <h1>Versione di prova</h1>
-    <p class="muted">Questa copia dell’app serve all’amministratore per provare le novità prima di darle a tutti. Usa l’app di sempre: lì trovi tutto.</p>
-    <div class="actions" style="margin-top:14px"><button type="button" class="btn" id="sa-out">Esci</button><div class="grow"></div><a class="btn primary" href="../">Apri l’app</a></div></div></div>`;
-  $("#sa-out").onclick = async () => { await api.logout(true); location.href = "../"; };
-}
 async function enterApp() {
-  if (PROVA && !isAdmin()) return renderSoloAdmin();
   renderShell(); await refresh();
   if (!welcomed) { welcomed = true; setTimeout(welcome, 400); }
   if (polling) return; polling = true;

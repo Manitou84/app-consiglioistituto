@@ -615,3 +615,9 @@ div.f > span { display: block; font-size: 12px; color: var(--muted); margin-bott
 .sv-stato{margin:8px 0 0;font-weight:600}
 .sv-passi{margin:4px 0 8px;padding-left:20px;line-height:1.5}.sv-passi li{margin-bottom:6px}
 .sv-stato:empty{display:none}.sv-stato{margin-bottom:10px}
+
+.sv-rilascio{border:1px solid var(--accent);border-radius:14px;padding:12px 14px;margin:6px 0 10px;background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.sv-rilascio .btn{width:100%}.sv-rilascio .hint{margin:8px 0 0}
+.sv-solomac{border-left:3px solid #F2A922;padding-left:10px}
+.sv-storia>div{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.sv-storia>div:last-child{border-bottom:0}
+.sv-storia small{color:var(--muted);flex:1}

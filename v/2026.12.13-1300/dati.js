@@ -11,7 +11,7 @@
 
 (function () {
   const USER_DOMAIN = "utenti.cdi-app.it";
-  const STORE_KEY = "cdi-web-v1" + ((window.CONFIG && window.CONFIG.canale) ? "-" + window.CONFIG.canale : "");   // la versione di prova tiene i suoi dati locali
+  const STORE_KEY = "cdi-web-v1";
   const SYNC_COLS = ["version", "updated_at", "updated_by", "deleted_at"];
   const TABLES = {
     stanze: ["id", "nome", "colore", "descrizione", "generale", "archiviata", "ordine", ...SYNC_COLS],
@@ -808,7 +808,7 @@
     async testo_set(k, testo) {
       if (!isAdmin()) return { error: "Solo l'amministratore" };
       if (!/^[a-z_]{2,40}$/.test(k || "")) return { error: "Testo non valido" };
-      testo = String(testo || "").slice(0, k.startsWith("admin_") ? 20000 : 4000); if (!testo.trim()) return { error: "Il testo è vuoto" };
+      testo = String(testo || "").slice(0, 4000); if (!testo.trim()) return { error: "Il testo è vuoto" };
       try { await req("POST", "/rest/v1/testi?on_conflict=chiave", { body: [{ chiave: k, testo, aggiornato_il: nowIso() }], token: await token(), prefer: "resolution=merge-duplicates,return=minimal" }); }
       catch (e) { return net(e) || upd4(e); }
       return { ok: true };
