@@ -2,6 +2,6 @@
 window.CONFIG = {
   supabaseUrl: "https://vnweafsrtrcouxplgnre.supabase.co",
   supabaseKey: "sb_publishable_dhXQEuoeRc2WF6FN2roNQQ_GrOJbWoO",
-  version: "2026.12.13-1658",
+  version: "2026.12.13-1701",
   canale: "prova",
 };
