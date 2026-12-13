@@ -1,0 +1,30 @@
+{
+  "name": "Consiglio d’Istituto · prova",
+  "short_name": "CdI prova",
+  "description": "Gruppo di lavoro del Consiglio d’Istituto: calendario, attività, follow-up e stanze.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FBF6EC",
+  "theme_color": "#1F4D3F",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./prova/"
+}
