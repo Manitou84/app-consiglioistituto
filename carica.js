@@ -7,6 +7,7 @@
   let fatto = false;
   function carica(ver) {
     if (fatto) return; fatto = true;
+    window.CDI_VER = ver;   // l'app la confronta con l'ultima uscita per proporre l'aggiornamento
     const b = BASE + ver + "/";
     for (const f of ["style.css", "cdi.css", "scuola.css"]) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = b + f; document.head.appendChild(l); }
     const js = ["dati.js", "app.js", "avvio.js"];
