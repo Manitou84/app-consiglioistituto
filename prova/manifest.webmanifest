@@ -1,6 +1,6 @@
 {
-  "name": "Consiglio d’Istituto · prova",
-  "short_name": "CdI prova",
+  "name": "Consiglio d’Istituto",
+  "short_name": "Consiglio",
   "description": "Gruppo di lavoro del Consiglio d’Istituto: calendario, attività, follow-up e stanze.",
   "lang": "it",
   "start_url": "./",
